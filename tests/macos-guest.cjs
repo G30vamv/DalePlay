@@ -2,119 +2,61 @@ const { chromium } = require('playwright');
 const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 
-const origin = 'https://daleplay-ny15.onrender.com/';
-const extension = path.resolve('target/extension-online');
-
-async function inspectVideo(page) {
-  const details = await page.evaluate(() => {
-    const text = document.body.innerText;
-    const player = document.querySelector('#movie_player');
-    const video = document.querySelector('video');
-    const status = player?.getPlayerResponse?.()?.playabilityStatus?.status;
-    return {
-      youtube: location.hostname === 'www.youtube.com',
-      video: new URL(location.href).searchParams.get('v') === 'aqz-KE-bpKQ',
-      status: /^[A-Z_]+$/.test(status || '') ? status : 'unknown',
-      verification: /confirm you.re not a bot|confirm you’re not a bot|unusual traffic/i.test(text),
-      consent: /before you continue|reject all/i.test(text),
-      ready: video?.readyState,
-      source: Boolean(video?.currentSrc),
-      error: video?.error?.code,
-    };
-  });
-  console.log('youtube diagnóstico', JSON.stringify(details));
-  return details;
-}
-
-async function control() {
-  const browser = await chromium.launch({ channel: 'chromium' });
-  try {
-    const page = await browser.newPage();
-    await page.goto('https://www.youtube.com/watch?v=aqz-KE-bpKQ', { waitUntil: 'domcontentloaded' });
-    await sleep(7000);
-    console.log('youtube control sin extensión');
-    await inspectVideo(page);
-  } finally {
-    await browser.close();
-  }
-}
-
-async function check(context, worker, kind, code) {
-  if (!/^[a-f0-9-]{36}$/.test(code || '')) {
-    console.log(kind, 'sin invitación disponible');
-    return false;
-  }
-  const page = await context.newPage();
-  const video = kind === 'youtube';
-  const suffix = video ? '&v=aqz-KE-bpKQ' : '';
-  const link = origin + '#daleplay=' + code + suffix;
-  let loads = 0;
-  page.on('domcontentloaded', () => loads++);
-  try {
-    await page.goto(link, { waitUntil: 'commit', timeout: 30000 });
-    const deadline = Date.now() + 55000;
-    const steps = ['pausa37', 'avance37', 'avance60', 'pausa12'];
-    let step = 0;
-    let last = '';
-    while (Date.now() < deadline) {
-      const room = await worker.evaluate(code => {
-        const session = [...sessions.values()].find(s => s.code === code);
-        return { count: session?.participants, recovery: Boolean(session?.lastRecovery),
-          blocked: session?.blocked, connected: session?.connected };
-      }, code);
-      const state = await page.evaluate(video => {
-        const el = document.querySelector(video ? 'video' : 'audio');
-        const error = document.querySelector('.ytp-error-content-wrap')?.innerText || '';
-        return { t: el?.currentTime, paused: el?.paused, ready: el?.readyState,
-          seeking: el?.seeking, ad: Boolean(document.querySelector('.ad-showing')),
-          error: /sign in|bot|confirm|inicia sesión/i.test(error) ? 'verification' : error ? 'player' : '' };
-      }, video).catch(() => ({}));
-      const status = [room.count, state.ready, state.error, room.blocked, state.ad].join('/');
-      if (last !== status) {
-        console.log(kind, 'estado', status, 'cargas', loads);
-        last = status;
-      }
-      if (room.connected && room.count === 2 && state.ready >= 2 && !state.seeking && !state.ad) {
-        const { t, paused } = state;
-        const matches = [paused && Math.abs(t - 37) < 0.4, !paused && t > 37.3 && t < 48,
-          !paused && t > 61 && t < 75, paused && Math.abs(t - 12) < 0.4];
-        if (matches[step]) {
-          console.log(kind, steps[step], Date.now(), t.toFixed(3), 'recuperación', room.recovery);
-          step++;
-          if (step === steps.length) return true;
-        }
-      }
-      await sleep(200);
-    }
-    if (video) await inspectVideo(page);
-    console.log(kind, 'pendiente', steps[step], 'cargas', loads);
-    return false;
-  } finally {
-    await page.close();
-  }
-}
+const extension = path.resolve('target/extension-w3c');
+const video = 'https://media.w3.org/2010/05/sintel/trailer.webm';
 
 async function main() {
-  const codes = JSON.parse(process.env.DALEPLAY_INTEROP_ROOM);
+  const { w3c: code } = JSON.parse(process.env.DALEPLAY_INTEROP_ROOM);
   delete process.env.DALEPLAY_INTEROP_ROOM;
+  if (!/^[a-f0-9-]{36}$/.test(code)) throw Error('Invitación inválida');
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium', headless: true,
     args: ['--mute-audio', '--disable-gpu', '--disable-extensions-except=' + extension, '--load-extension=' + extension],
   });
   try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
-    for (const kind of ['demo', 'youtube']) {
-      const passed = await check(context, worker, kind, codes[kind]).catch(error => {
-        console.log(kind, error.name);
-        return false;
-      });
-      console.log(kind, passed ? 'PASS' : 'FAIL');
-      if (!passed && kind === 'youtube') await control();
-      if (!passed) process.exitCode = 1;
+    const page = context.pages()[0];
+    page.setDefaultTimeout(25000);
+    await page.addInitScript(() => {
+      document.addEventListener('loadedmetadata', event => {
+        if (event.target.tagName === 'VIDEO') event.target.muted = true;
+      }, true);
+    });
+    const link = await worker.evaluate(({ video, code }) => invitationLink(video, code), { video, code });
+    await page.goto(link, { waitUntil: 'commit' });
+    await page.waitForURL(video, { waitUntil: 'domcontentloaded' });
+    const player = page.locator('video');
+    await player.waitFor();
+    await player.evaluate(v => { v.muted = true; });
+    await page.waitForFunction(() => document.querySelector('video').readyState >= 2);
+    console.log('W3C duración', await player.evaluate(v => v.duration));
+    const phases = ['pausa 15', 'reproducción', 'salto 37', 'pausa 12'];
+    let step = 0;
+    const end = Date.now() + 45000;
+    while (Date.now() < end) {
+      const connected = await worker.evaluate(code => {
+        const room = [...sessions.values()].find(s => s.code === code);
+        return room?.connected && room.role === 'guest' && room.participants === 2 &&
+          room.socket.url === 'wss://daleplay-ny15.onrender.com/room';
+      }, code);
+      const { t, paused, ready } = await player.evaluate(v => ({
+        t: v.currentTime, paused: v.paused, ready: !v.seeking && v.readyState >= 2,
+      }));
+      const matches = [paused && Math.abs(t - 15) < 0.3, !paused && t > 15.4 && t < 24,
+        !paused && t > 38 && t < 46, paused && Math.abs(t - 12) < 0.3];
+      if (ready && connected && matches[step]) {
+        console.log('W3C', phases[step], t.toFixed(3));
+        if (++step === phases.length) {
+          console.log('W3C PASS');
+          return;
+        }
+      }
+      await sleep(150);
     }
+    console.log('W3C pendiente', phases[step]);
+    process.exitCode = 1;
   } finally {
     await context.close();
   }
 }
-
-main().catch(error => { console.error(error.name); process.exitCode = 1; });
+main().catch(error => { console.error('W3C', error.name); process.exitCode = 1; });

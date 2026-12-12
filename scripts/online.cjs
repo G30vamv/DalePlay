@@ -8,11 +8,11 @@ if (server.protocol !== 'https:' || server.href !== server.origin + '/') {
 
 const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'extension');
-const output = path.join(root, 'target', 'extension-online');
+const output = path.join(root, 'target', 'extension-w3c');
 const manifest = require('../extension/manifest.json');
 const match = 'https://' + server.hostname + '/*';
 manifest.homepage_url = server.href;
-manifest.host_permissions = [match, 'https://www.youtube.com/*'];
+manifest.host_permissions = [match, 'https://media.w3.org/*'];
 manifest.content_scripts[0].matches = [match];
 manifest.description = 'Sincroniza la reproducción en salas privadas de ' + server.host;
 
@@ -21,4 +21,4 @@ for (const file of ['invite.js', 'player.js', 'worker.js', 'popup.html', 'popup.
   fs.copyFileSync(path.join(source, file), path.join(output, file));
 }
 fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-console.log('Extensión lista en target/extension-online para ' + server.origin);
+console.log('Extensión de prueba lista en target/extension-w3c para ' + server.origin);

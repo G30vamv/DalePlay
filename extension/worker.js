@@ -1,4 +1,5 @@
 const demo = chrome.runtime.getManifest().homepage_url;
+const testVideo = 'https://media.w3.org/2010/05/sintel/trailer.webm';
 const online = demo.startsWith('https://');
 const endpoint = new URL('/room', demo);
 endpoint.protocol = online ? 'wss:' : 'ws:';
@@ -51,7 +52,9 @@ function invitationLink(media, code) {
   if (!code) return null;
   const url = new URL(media);
   const params = new URLSearchParams({ daleplay: code });
-  if (media !== demo) {
+  if (media === testVideo) {
+    params.set('sample', 'sintel');
+  } else if (media !== demo) {
     const video = url.searchParams.get('v');
     if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/watch' ||
         !videoIdPattern.test(video || '')) return null;
@@ -216,7 +219,7 @@ async function start(tabId, role, code, invite) {
   if (sessions.has(tabId)) throw new Error('Ya hay una sala abierta en esta pestaña.');
   const tab = await chrome.tabs.get(tabId);
   const media = mediaIdentity(tab.url);
-  if (online && media !== demo) {
+  if (online && media !== demo && media !== testVideo) {
     const video = new URL(media);
     if (video.origin !== 'https://www.youtube.com' || video.pathname !== '/watch' ||
         !videoIdPattern.test(video.searchParams.get('v') || '')) {
@@ -281,8 +284,9 @@ async function openInvitation(tabId, rawUrl) {
   const video = params.get('v');
   if (!roomPattern.test(code || '') || (video !== null && !videoIdPattern.test(video))) return;
   const invite = { code, media: video ? 'https://www.youtube.com/watch?v=' + video : demo };
+  if (params.get('sample') === 'sintel') invite.media = testVideo;
   pendingInvites.set(tabId, invite);
-  if (!video) return joinInvitation(tabId, invite);
+  if (invite.media === demo) return joinInvitation(tabId, invite);
   try {
     await chrome.tabs.update(tabId, { url: invite.media });
   } catch {
