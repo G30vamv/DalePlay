@@ -5,6 +5,40 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const origin = 'https://daleplay-ny15.onrender.com/';
 const extension = path.resolve('target/extension-online');
 
+async function inspectVideo(page) {
+  const details = await page.evaluate(() => {
+    const text = document.body.innerText;
+    const player = document.querySelector('#movie_player');
+    const video = document.querySelector('video');
+    const status = player?.getPlayerResponse?.()?.playabilityStatus?.status;
+    return {
+      youtube: location.hostname === 'www.youtube.com',
+      video: new URL(location.href).searchParams.get('v') === 'aqz-KE-bpKQ',
+      status: /^[A-Z_]+$/.test(status || '') ? status : 'unknown',
+      verification: /confirm you.re not a bot|confirm you’re not a bot|unusual traffic/i.test(text),
+      consent: /before you continue|reject all/i.test(text),
+      ready: video?.readyState,
+      source: Boolean(video?.currentSrc),
+      error: video?.error?.code,
+    };
+  });
+  console.log('youtube diagnóstico', JSON.stringify(details));
+  return details;
+}
+
+async function control() {
+  const browser = await chromium.launch({ channel: 'chromium' });
+  try {
+    const page = await browser.newPage();
+    await page.goto('https://www.youtube.com/watch?v=aqz-KE-bpKQ', { waitUntil: 'domcontentloaded' });
+    await sleep(7000);
+    console.log('youtube control sin extensión');
+    await inspectVideo(page);
+  } finally {
+    await browser.close();
+  }
+}
+
 async function check(context, worker, kind, code) {
   if (!/^[a-f0-9-]{36}$/.test(code || '')) {
     console.log(kind, 'sin invitación disponible');
@@ -52,6 +86,7 @@ async function check(context, worker, kind, code) {
       }
       await sleep(200);
     }
+    if (video) await inspectVideo(page);
     console.log(kind, 'pendiente', steps[step], 'cargas', loads);
     return false;
   } finally {
@@ -74,6 +109,7 @@ async function main() {
         return false;
       });
       console.log(kind, passed ? 'PASS' : 'FAIL');
+      if (!passed && kind === 'youtube') await control();
       if (!passed) process.exitCode = 1;
     }
   } finally {
