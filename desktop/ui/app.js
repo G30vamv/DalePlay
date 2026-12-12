@@ -37,6 +37,20 @@ function playback() {
 function send(data) {
   if (session?.socket.readyState === WebSocket.OPEN) session.socket.send(JSON.stringify(data));
 }
+video.addEventListener('seeked', event => {
+  const room = session;
+  if (!room || room.host) return;
+  const local = room.remoteSeek == null || Math.abs(video.currentTime - room.remoteSeek) > .55;
+  room.remoteSeek = null;
+  if (local && room.shared && event.isTrusted && navigator.userActivation.isActive && !video.ended) {
+    send({ type: 'seek', position: video.currentTime });
+  }
+});
+el('host-only').onchange = () => {
+  if (!session?.host || !session.key) return;
+  session.hostOnly = el('host-only').checked;
+  send({ type: 'set_controls', shared: !session.hostOnly });
+};
 for (const event of ['play', 'pause']) {
   video.addEventListener(event, e => {
     if (!session || session.host || !session.shared || !e.isTrusted || !navigator.userActivation.isActive ||
@@ -107,9 +121,16 @@ function connect(room) {
     } else if (message.type === 'joined') {
       room.attempt = 0;
       room.key = message.key;
-      if (room.host) send({ type: 'enable_controls' });
+      if (room.host) {
+        el('host-setting').hidden = false;
+        send({ type: 'set_controls', shared: !room.hostOnly });
+      }
       el('share').value = room.code = message.code;
-    } else if (message.type === 'set_paused' && room.host) {
+    } else if (message.type === 'seek' && room.host && !room.hostOnly) {
+      if (Number.isFinite(message.position) && message.position >= 0 && message.position <= video.duration) {
+        video.currentTime = message.position;
+      }
+    } else if (message.type === 'set_paused' && room.host && !room.hostOnly) {
       if (message.paused) video.pause();
       else video.play().catch(() => {
         if (session !== room || room.socket !== socket) return;
@@ -122,7 +143,11 @@ function connect(room) {
       statusText((room.host ? 'Anfitrión' : 'Invitado') + ' · ' + message.participants + ' en la sala');
       if (room.host) return;
       const { position, paused } = message.playback;
-      if (!video.seeking && Math.abs(position - video.currentTime) > (paused ? .12 : .55)) video.currentTime = position;
+      if (!room.shared && message.host_online) statusText('Solo controla el anfitrión');
+      if (!video.seeking && Math.abs(position - video.currentTime) > (paused ? .12 : .55)) {
+        room.remoteSeek = position;
+        video.currentTime = position;
+      }
       if (paused) video.pause();
       else if (video.paused) video.play().catch(() => statusText('Pulsa reproducir para continuar'));
       if (!message.host_online) statusText('Esperando al anfitrión');
@@ -147,7 +172,9 @@ function start(host) {
   el('room').hidden = false;
   el('home').hidden = el('server').disabled = el('file').disabled = true;
   statusText('Conectando…');
-  session = { host, code: host ? undefined : code, attempt: 0 };
+  el('host-setting').hidden = true;
+  el('host-only').checked = false;
+  session = { host, hostOnly: false, code: host ? undefined : code, attempt: 0 };
   connect(session);
 }
 el('create').onclick = () => start(true);

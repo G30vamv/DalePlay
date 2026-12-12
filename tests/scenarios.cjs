@@ -29,7 +29,7 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
 
   let desktopPeers;
   async function generic(directory) {
-    const pair = await profiles(directory, ['https://show.test/*', 'https://frame.test/*']);
+    const pair = await profiles(directory, ['https://show.test/*', 'https://frame.test/*', 'https://play.hbomax.com/*']);
     desktopPeers = pair;
     const [host, guest] = pair;
     const page = 'https://show.test/watch?episode=3';
@@ -73,6 +73,20 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
     await host.demo.evaluate(() => history.pushState({}, '', '?episode=4'));
     await host.popup.locator('#home').waitFor({ state: 'visible' });
     await guest.popup.click('#leave');
+    const clean = 'https://play.hbomax.com/video/watch/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222';
+    for (const peer of pair) {
+      await peer.demo.route('https://play.hbomax.com/**', route => route.fulfill({
+        contentType: 'text/html', body: '<audio controls src="data:audio/wav;base64,' + wav.toString('base64') + '"></audio>'
+      }));
+    }
+    await host.demo.goto(clean + '?token=private&episode=3#user');
+    await host.demo.waitForFunction(() => document.querySelector('audio').readyState >= 3);
+    await invite(host, guest, clean);
+    assert.equal(guest.demo.url(), clean);
+    await command(guest.demo, { position: 20 });
+    await waitPlayback(host.demo, { position: 20, paused: true });
+    assert.equal(await host.worker.evaluate(() => publicPage('https://play.hbomax.com/account/' + 'a'.repeat(36))), null);
+    console.log('PASS — ruta de HBO Max simulada, enlace sin parámetros privados y control del invitado.');
     console.log('PASS — permisos preconcedidos, enlace, iframe, dos pistas, reemplazo, privacidad, RTT y navegación.');
   }
 
@@ -118,6 +132,15 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
     await waitText(host, '#status', '2 en la sala');
     await host.evaluate(() => { document.querySelector('video').currentTime = 37; });
     await guest.waitForFunction(() => Math.abs(document.querySelector('video').currentTime - 37) < .15);
+    await guest.evaluate(() => { document.querySelector('video').currentTime = 10; });
+    await host.waitForFunction(() => Math.abs(document.querySelector('video').currentTime - 10) < .15);
+    assert.equal(await guest.isVisible('#host-only'), false);
+    await host.check('#host-only');
+    await waitText(guest, '#status', 'Solo controla');
+    await guest.evaluate(() => { document.querySelector('video').currentTime = 44; });
+    await guest.waitForFunction(() => Math.abs(document.querySelector('video').currentTime - 10) < .15);
+    await host.uncheck('#host-only');
+    await waitText(guest, '#status', '2 en la sala');
     await host.evaluate(() => document.querySelector('video').play());
     await guest.waitForFunction(() => !document.querySelector('video').paused);
     await guest.evaluate(() => document.querySelector('video').pause());

@@ -6,6 +6,7 @@
   let player = null;
   let seekTimer;
   let lastGuestState = null;
+  let remoteSeek = null;
 
   let lastContent = null;
   let inAd = false;
@@ -60,6 +61,14 @@
   }
 
   function publish(event) {
+    if (role === 'guest' && event.target === player && event.type === 'seeked') {
+      const local = remoteSeek === null || Math.abs(remoteSeek - player.currentTime) > .55;
+      remoteSeek = null;
+      if (local && lastGuestState && event.isTrusted && navigator.userActivation.isActive &&
+          !inAd && !advertising() && !player.ended && Number.isFinite(player.duration)) {
+        chrome.runtime.sendMessage({ type: 'seek', position: player.currentTime }).catch(() => {});
+      }
+    }
     if (role === 'guest' && event.target === player && lastGuestState &&
         (event.type === 'play' || event.type === 'pause') && event.isTrusted &&
         navigator.userActivation.isActive && !inAd && !advertising() && !player.ended &&
@@ -87,6 +96,7 @@
     if (message.type === 'set_role') {
       clearTimeout(seekTimer);
       lastGuestState = null;
+      remoteSeek = null;
       role = message.role;
       clearInterval(monitor);
       inAd = advertising();
@@ -107,6 +117,13 @@
         player.currentTime = message.position;
       }
       respond({ ready: true, playback: read() });
+    }
+    if (message.type === 'seek' && role === 'host') {
+      if (player?.isConnected && !advertising() && !inAd && Number.isFinite(player.duration) &&
+          Number.isFinite(message.position) && message.position >= 0 && message.position <= player.duration) {
+        player.currentTime = message.position;
+      }
+      respond({});
     }
     if (message.type === 'set_paused' && role === 'host') {
       if (!player?.isConnected || advertising() || inAd) {
@@ -142,6 +159,7 @@
         const sameSeek = player.seeking && previous && previous.paused === paused &&
           Math.abs(position - expected) < 0.55;
         if (!sameSeek && drift > (paused ? 0.12 : 0.55)) {
+          remoteSeek = target;
           player.currentTime = target;
         }
         if (paused) {

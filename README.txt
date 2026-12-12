@@ -34,7 +34,7 @@ Si tu navegador no ofrece instalación automática, usa el método manual.
 
 • Chrome, Edge, Brave, Chromium, Opera, Opera GX y Vivaldi. Abre el
   administrador de extensiones, activa el modo de desarrollador y carga
-  la carpeta sin comprimir. Consérvala después de instalar.
+  la carpeta sin comprimir. Conserva la carpeta y el modo de desarrollador.
 • Firefox 128 o posterior, experimental. En about:debugging abre
   «Este Firefox» y carga manifest.json como complemento temporal.
   Repite al reiniciar. Autoriza el acceso al sitio si se solicita.
@@ -42,9 +42,13 @@ Si tu navegador no ofrece instalación automática, usa el método manual.
   Safari y los navegadores móviles quedan fuera de esta versión.
 
 Abre el mismo contenido, crea una sala y comparte el código.
-Con clientes y servidor compatibles, todos pueden pausar y reproducir.
-Solo el anfitrión puede cambiar la posición de toda la sala. Para
-páginas públicas también puedes copiar el enlace cuando esté disponible.
+Al crear una sala o unirte puedes permitir todos los sitios una sola
+vez o autorizar cada sitio por separado. Todos pueden reproducir, pausar
+y cambiar la posición. Activa «Host control only» para reservar estos
+controles al anfitrión. En páginas compatibles, incluidas rutas de video
+de HBO Max, también puedes copiar el enlace de invitación.
+Para actualizar una extensión descomprimida, sustituye los archivos
+en la misma carpeta, recarga la extensión y actualiza el video en cada equipo.
 Verifica la dirección antes de compartirla. Cada participante necesita
 acceso propio al contenido. Los anuncios y algunos reproductores pueden
 interrumpir la sincronización.

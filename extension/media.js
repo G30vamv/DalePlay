@@ -1,7 +1,20 @@
 const contentKeys = ['id','v','video','video_id','episode','episodeId','season','track','item','movie','contentId','part','chapter'];
 
+// Los identificadores de catálogo de Max son UUID. Nunca se incluyen sus parámetros de sesión.
+function maxPage(url) {
+  if (!['https://play.hbomax.com', 'https://play.max.com'].includes(url.origin) ||
+      url.username || url.password) return null;
+  const match = /^[/](?:video[/])?watch[/]([^/]+)(?:[/]([^/]+))?[/]?$/.exec(url.pathname);
+  if (!match) return null;
+  const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  if (!uuid.test(match[1]) || (match[2] && !uuid.test(match[2]))) return null;
+  return url.origin + url.pathname.replace(/[/]$/, '');
+}
+
 function canonical(raw) {
   const url = new URL(raw);
+  const max = maxPage(url);
+  if (max) return max;
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Abre una página multimedia.');
   if (url.origin + url.pathname === demo && !url.search) return demo;
   const clean = new URL(url.origin + url.pathname);
@@ -22,6 +35,8 @@ async function wireIdentity(media) {
 // El anfitrión confirma la dirección exacta antes de copiarla.
 function publicPage(raw) {
   const url = new URL(raw);
+  const max = maxPage(url);
+  if (max) return max;
   if (url.protocol !== 'https:' || url.username || url.password || url.port ||
       !/^[a-z0-9.-]+[.][a-z]{2,}$/.test(url.hostname) ||
       /[.](local|localhost|internal|home|lan)$/.test(url.hostname) ||

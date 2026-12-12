@@ -24,6 +24,8 @@ async function refresh() {
     show(temporary || 'Conecta el reproductor de esta pestaña a una sala.');
     return;
   }
+  byId('host-setting').hidden = current.role !== 'host' || !current.connected;
+  byId('host-only').checked = Boolean(current.hostOnly);
   byId('role').textContent = current.role === 'host' ? 'Anfitrión' : 'Invitado';
   byId('control').hidden = current.role !== 'guest' || !current.connected || !current.shared || current.ad;
   byId('control').textContent = current.paused ? 'Reproducir para todos' : 'Pausar para todos';
@@ -36,7 +38,7 @@ async function refresh() {
   byId('invite').hidden = !current.invitation || Boolean(current.error);
   if (current.error) show(current.error);
   else if (!current.connected) show(current.code ? 'Reconectando…' : 'Conectando…');
-  else if (current.role === 'guest' && current.hostOnline && !current.shared) show('Solo controla el anfitrión. El control compartido requiere una sala y un anfitrión actualizados.');
+  else if (current.role === 'guest' && current.hostOnline && !current.shared) show('Solo el anfitrión controla la reproducción.');
   else if (current.ad) show('Esperando a que termine el anuncio.');
   else if (current.playerMissing) show('El reproductor cambió. Sal y vuelve a unirte desde el video.');
   else if (current.blocked) show('Pulsa reproducir en esta pestaña para permitir la sincronización.');
@@ -61,6 +63,18 @@ async function act(type, code) {
   }
 }
 
+byId('host-only').onchange = async event => {
+  busy = true;
+  try {
+    const result = await chrome.runtime.sendMessage({
+      tabId: tab.id, type: 'host_only', hostOnly: event.target.checked
+    });
+    temporary = result?.error || (event.target.checked ? 'Solo controla el anfitrión.' : 'Todos pueden controlar la reproducción.');
+    await refresh();
+  } finally {
+    busy = false;
+  }
+};
 byId('control').onclick = () => act(current.paused ? 'room_play' : 'room_pause');
 byId('create').onclick = () => act('create');
 byId('resume').onclick = () => act('resume');
@@ -103,6 +117,20 @@ async function permissions() {
   const home = chrome.runtime.getManifest().homepage_url;
   const destination = tab.url?.startsWith(home + '#daleplay=') &&
     new URLSearchParams(new URL(tab.url).hash.slice(1)).get('page');
+  const allSites = { origins: ['https://*/*', 'http://*/*'] };
+  if (await chrome.permissions.contains(allSites)) return;
+  const all = byId('allow-all');
+  all.hidden = false;
+  all.onclick = async () => {
+    if (!await chrome.permissions.request(allSites)) {
+      show('Puedes seguir usando el permiso por sitio.');
+      return;
+    }
+    all.hidden = true;
+    byId('sites').replaceChildren();
+    show('Acceso concedido a los reproductores de todos los sitios.');
+    if (destination) await message('permit_invite');
+  };
   const targets = destination ? [destination] : (await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     func: () => [...document.querySelectorAll('iframe[src]')].map(frame => frame.src)
@@ -125,7 +153,7 @@ async function permissions() {
       button.remove();
       if (destination) await message('permit_invite');
     };
-    byId('access').append(button);
+    if (!all.hidden) byId('sites').append(button);
   }
 }
 permissions().catch(() => {});

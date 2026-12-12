@@ -11,7 +11,10 @@
   <header><span class="mark" aria-hidden="true">▶</span><h1>DalePlay</h1></header>
   <main>
     <section id="home">
-      <div id="access"></div>
+      <div id="access">
+        <button id="allow-all" hidden>Permitir reproductores en todos los sitios</button>
+        <div id="sites"></div>
+      </div>
       <button id="resume" class="primary" hidden>Retomar mi sala</button>
       <button id="create" class="primary">Crear sala</button>
       <form id="join">
@@ -24,6 +27,7 @@
     </section>
     <section id="room" hidden>
       <div class="room-meta"><strong id="role"></strong><span id="count"></span></div>
+      <label id="host-setting" class="switch" hidden><span>Host control only</span><input type="checkbox" role="switch" id="host-only"></label>
       <button id="control" class="primary" hidden>Reproducir para todos</button>
       <label id="confirm" hidden><input type="checkbox" id="public">Confirmo que esta dirección es pública y puedo compartirla <span id="page"></span></label>
       <button id="invite" class="primary" hidden>Copiar enlace de invitación</button>

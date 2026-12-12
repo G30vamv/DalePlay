@@ -146,10 +146,23 @@ async function checkSync(directory) {
   await waitPlayback(guest.demo, { paused: true });
   await command(host.demo, { position: 37 });
   await waitPlayback(guest.demo, { position: 37, paused: true });
+  assert.equal(await guest.popup.isVisible('#host-only'), false);
+  assert.equal(await host.popup.isChecked('#host-only'), false);
   await command(guest.demo, { position: 8 });
+  await waitPlayback(host.demo, { position: 8, paused: true });
+  await host.popup.check('#host-only');
+  await waitText(guest.popup, '#status', 'Solo el anfitrión');
+  assert.equal(await guest.popup.isVisible('#control'), false);
+  await command(guest.demo, { position: 27, paused: false });
+  await waitPlayback(guest.demo, { position: 8, paused: true });
+  await waitPlayback(host.demo, { position: 8, paused: true });
+  await command(host.demo, { position: 37 });
   await waitPlayback(guest.demo, { position: 37, paused: true });
-  await waitPlayback(host.demo, { position: 37, paused: true });
-  console.log('PASS — pausa compartida y saltos exclusivos del anfitrión.');
+  await host.popup.uncheck('#host-only');
+  await waitText(guest.popup, '#control', 'Reproducir para todos');
+  await command(guest.demo, { position: 18 });
+  await waitPlayback(host.demo, { position: 18, paused: true });
+  console.log('PASS — saltos compartidos, bloqueo de invitados y desbloqueo.');
 
   await command(host.demo, { paused: false });
   await waitPlayback(guest.demo, { paused: false });

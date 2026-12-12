@@ -29,3 +29,10 @@ dialog p{line-height:1.5}
 #copy-path{margin-bottom:12px}
 
 #install:not([hidden]) + #prepare{background:transparent;color:#e5dafb}
+
+.switch:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 12px; cursor:pointer; }
+.switch input { appearance:none; margin:0; background:#5e576e; padding:3px; width:42px; min-height:24px; border:0; border-radius:14px; cursor:pointer; }
+.switch input::before { content:""; display:block; width:18px; height:18px; border-radius:50%; background:white; }
+.switch input:checked { background:#8954df; }
+.switch input:checked::before { transform:translateX(18px); }
+.switch input:focus-visible { outline:2px solid #d7c3ff; outline-offset:3px; }

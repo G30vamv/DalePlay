@@ -30,7 +30,7 @@ async function savedRoom(media, code) {
 
 function remember(session, playback) {
   if (!session.key || !playback || !Number.isFinite(playback.position)) return;
-  const { wire: media, key, code } = session;
+  const { wire: media, key, code, hostOnly } = session;
   const updated = Date.now();
   if (session.saved?.paused === playback.paused &&
       Math.abs(session.saved.position - playback.position) < 0.01 &&
@@ -38,7 +38,7 @@ function remember(session, playback) {
   session.saved = playback;
   session.savedAt = updated;
   storageReady.then(() => chrome.storage.local.set({
-    ['room:' + code]: { media, code, key, playback, updated, server: demo }
+    ['room:' + code]: { media, code, key, playback, hostOnly, updated, server: demo }
   })).then(() => { session.saveFailed = false; }).catch(() => {
     session.saved = null;
     session.saveFailed = true;
@@ -159,10 +159,13 @@ function connect(session) {
       delete session.resumePlayback;
       session.connected = true;
       session.shared = false;
-      if (session.role === 'host') send(session, { type: 'enable_controls' });
+      if (session.role === 'host') send(session, { type: 'set_controls', shared: !session.hostOnly });
       session.attempts = 0;
     }
-    if (message.type === 'set_paused' && session.role === 'host' && !session.recovery) {
+    if (message.type === 'seek' && session.role === 'host' && !session.hostOnly && !session.recovery) {
+      await toPlayer(session, { type: 'seek', position: message.position }).catch(() => {});
+    }
+    if (message.type === 'set_paused' && session.role === 'host' && !session.hostOnly && !session.recovery) {
       const result = await toPlayer(session, { type: 'set_paused', paused: message.paused }).catch(() => null);
       if (sessions.get(tabId) !== session || session.socket !== socket || session.recovery) return;
       session.blocked = Boolean(result?.blocked);
@@ -269,7 +272,7 @@ async function start(tabId, role, code, invite) {
     role = 'host';
     code = saved.code;
   }
-  const session = { tabId, media, wire, page: publicPage(tab.url), role, code, attempts: 0, participants: 0 };
+  const session = { tabId, media, wire, hostOnly: false, page: publicPage(tab.url), role, code, attempts: 0, participants: 0 };
   for (let attempt = 0; ; attempt++) {
     if (invite && pendingInvites.get(tabId) !== invite) return;
     const current = await chrome.tabs.get(tabId);
@@ -289,6 +292,7 @@ async function start(tabId, role, code, invite) {
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   if (saved) {
+    session.hostOnly = Boolean(saved.hostOnly);
     session.key = saved.key;
     session.resumePlayback = { position: saved.playback.position, paused: true };
     for (let attempt = 0; ; attempt++) {
@@ -366,12 +370,16 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     openInvitation(sender.tab.id, message.url).then(result => respond(result || {}), () => respond({}));
     return true;
   }
-  if (message.type === 'set_paused' && sender.tab) {
+  if (['set_paused', 'seek'].includes(message.type) && sender.tab) {
     const session = sessions.get(sender.tab.id);
     if (session?.role === 'guest' && session.shared && session.connected && !session.recovery &&
         sender.frameId === session.frameId && (!session.documentId || sender.documentId === session.documentId) &&
-        typeof message.paused === 'boolean') {
-      send(session, { type: 'set_paused', paused: message.paused });
+        !session.ad) {
+      if (message.type === 'seek' && Number.isFinite(message.position)) {
+        send(session, { type: 'seek', position: message.position });
+      } else if (message.type === 'set_paused' && typeof message.paused === 'boolean') {
+        send(session, { type: 'set_paused', paused: message.paused });
+      }
     }
     return;
   }
@@ -387,6 +395,18 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.url !== chrome.runtime.getURL('popup.html')) return;
   const tabId = message.tabId;
   const session = sessions.get(tabId);
+  if (message.type === 'host_only') {
+    if (session?.role !== 'host' || !session.connected || typeof message.hostOnly !== 'boolean') {
+      respond({ error: 'Solo el anfitrión puede cambiar el control.' });
+      return;
+    }
+    session.hostOnly = message.hostOnly;
+    send(session, { type: 'set_controls', shared: !session.hostOnly });
+    session.savedAt = 0;
+    remember(session, session.saved);
+    respond({});
+    return;
+  }
   if (message.type === 'room_play' || message.type === 'room_pause') {
     if (session?.role === 'guest' && session.shared && session.connected && !session.recovery) {
       send(session, { type: 'set_paused', paused: message.type === 'room_pause' });
@@ -409,7 +429,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     else {
       const { role, code, participants, connected, hostOnline, blocked, playerMissing, error } = session;
       respond({ role, code, participants, connected, hostOnline, blocked, playerMissing, error,
-        shared: session.shared, paused: session.paused, ad: session.ad, rtt: session.rtt, saveFailed: session.saveFailed,
+        hostOnly: session.hostOnly, shared: session.shared, paused: session.paused, ad: session.ad, rtt: session.rtt, saveFailed: session.saveFailed,
         page: session.media !== demo && !invitationLink(session.media, code) ? session.page : null,
         invitation: invitationLink(session.media, code, session.page) });
     }

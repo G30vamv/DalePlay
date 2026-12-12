@@ -45,7 +45,7 @@
       const result = await invoke('install', { name: choice.value, profile: profile.value });
       progress(result === 'installed'
         ? 'DalePlay instalado. Ya puedes abrir un video en este perfil.'
-        : 'DalePlay ya figura en este perfil. Comprueba que esté habilitado.');
+        : 'DalePlay ya figura en este perfil. Para actualizar, sustituye los archivos en la misma carpeta y recarga la extensión.');
     } catch {
       progress('No se pudo verificar la instalación. Atiende cualquier aviso del navegador y vuelve a intentarlo. Si hace falta reiniciar, guarda tus pestañas y ciérralo primero. Comprueba el modo de desarrollador si decides cancelar.');
     } finally {

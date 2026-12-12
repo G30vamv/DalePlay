@@ -68,6 +68,7 @@ struct Room {
     host_key: Uuid,
     state: watch::Sender<RoomState>,
     controls: watch::Sender<bool>,
+    seeks: watch::Sender<f64>,
     empty_since: Option<Instant>,
 }
 
@@ -111,7 +112,12 @@ enum Request {
     Playback {
         playback: Playback,
     },
-    EnableControls,
+    SetControls {
+        shared: bool,
+    },
+    Seek {
+        position: f64,
+    },
     SetPaused {
         paused: bool,
     },
@@ -124,6 +130,9 @@ enum Request {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Reply {
+    Seek {
+        position: f64,
+    },
     SetPaused {
         paused: bool,
     },
@@ -301,6 +310,7 @@ fn create_room(
             host_key: key,
             state,
             controls: watch::channel(playback.paused).0,
+            seeks: watch::channel(playback.position).0,
             empty_since: None,
         },
     );
@@ -326,7 +336,11 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
 
     // Solo el anfitrión recibe solicitudes. Su reproductor confirma el cambio
     // y conserva la autoridad sobre la posición, incluso durante una búsqueda.
-    let mut controls = rooms.lock().await[&code].controls.subscribe();
+    let (mut controls, mut seeks) = {
+        let rooms = rooms.lock().await;
+        let room = &rooms[&code];
+        (room.controls.subscribe(), room.seeks.subscribe())
+    };
     if send(&mut socket, Reply::Joined { code, key }).await {
         let mut heartbeat = time::interval(Duration::from_secs(2));
         let mut last_seen = Instant::now();
@@ -338,14 +352,24 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                         let request = serde_json::from_str(&text);
                         if let Ok(Request::Probe { nonce }) = request {
                             if !send(&mut socket, Reply::Pong { nonce }).await { break; }
-                        } else if let Ok(Request::EnableControls) = request
+                        } else if let Ok(Request::SetControls { shared }) = request
                             && key.is_some() && let Some(room) = rooms.lock().await.get(&code)
                         {
                             room.state.send_if_modified(|state| {
-                                let changed = !state.shared_controls;
-                                state.shared_controls = true;
+                                let changed = state.shared_controls != shared;
+                                state.shared_controls = shared;
                                 changed
                             });
+                            if !shared {
+                                controls.borrow_and_update();
+                                seeks.borrow_and_update();
+                            }
+                        } else if let Ok(Request::Seek { position }) = request
+                            && key.is_none() && (0.0..=604_800.0).contains(&position)
+                            && let Some(room) = rooms.lock().await.get(&code)
+                            && room.state.borrow().shared_controls
+                        {
+                            room.seeks.send_replace(position);
                         } else if let Ok(Request::SetPaused { paused }) = request
                             && key.is_none() && let Some(room) = rooms.lock().await.get(&code)
                             && room.state.borrow().shared_controls
@@ -360,6 +384,10 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                     }
                     Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                     _ => break,
+                },
+                _ = seeks.changed(), if key.is_some() => {
+                    let position = *seeks.borrow_and_update();
+                    if !send(&mut socket, Reply::Seek { position }).await { break; }
                 },
                 _ = controls.changed(), if key.is_some() => {
                     let paused = *controls.borrow_and_update();
