@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "build:online": "node scripts/online.cjs",
     "test": "node tests/sync.cjs"
   },
   "devDependencies": {

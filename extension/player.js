@@ -4,6 +4,24 @@
 
   let role = null;
   let player = null;
+  let seekTimer;
+  let lastGuestState = null;
+
+  function watchSeek(event) {
+    if (event.target !== player || !role || location.hostname !== 'www.youtube.com') return;
+    clearTimeout(seekTimer);
+    if (event.type !== 'seeking') return;
+    seekTimer = setTimeout(() => {
+      if (role && player?.isConnected && player.seeking && player.readyState < 3 &&
+          Number.isFinite(player.duration) && !document.querySelector('.ad-showing')) {
+        chrome.runtime.sendMessage({ type: 'stalled_seek', position: player.currentTime,
+          paused: player.paused }).catch(() => {});
+      }
+    }, 4500);
+  }
+
+  document.addEventListener('seeking', watchSeek, true);
+  document.addEventListener('seeked', watchSeek, true);
 
   function read() {
     return { position: player.currentTime, paused: player.paused || player.ended || player.seeking || player.readyState < HTMLMediaElement.HAVE_FUTURE_DATA };
@@ -30,8 +48,22 @@
       respond(player ? { playback: read() } : { error: 'No se encontró un reproductor en esta pestaña.' });
     }
     if (message.type === 'set_role') {
+      clearTimeout(seekTimer);
+      lastGuestState = null;
       role = message.role;
       respond(player && { playback: read() });
+    }
+    if (message.type === 'restore_seek' && player?.isConnected) {
+      if (document.querySelector('.ad-showing') || player.readyState < 2) {
+        respond({ ready: false });
+        return;
+      }
+      if (message.paused) player.pause();
+      else if (player.paused) player.play().catch(() => {});
+      if (Math.abs(player.currentTime - message.position) > (message.paused ? 0.12 : 1)) {
+        player.currentTime = message.position;
+      }
+      respond({ ready: true, playback: read() });
     }
     if (message.type === 'read_player') {
       respond(player?.isConnected ? { playback: read() } : null);
@@ -40,7 +72,18 @@
       const { position, paused } = message.playback;
       const target = Math.min(position, Number.isFinite(player.duration) ? player.duration : position);
       try {
-        if (Math.abs(player.currentTime - target) > (paused ? 0.12 : 0.55)) player.currentTime = target;
+        const drift = Math.abs(player.currentTime - target);
+        const now = performance.now();
+        const previous = lastGuestState;
+        lastGuestState = { position, paused, time: now };
+        // Un estado periódico puede avanzar mientras el navegador sigue cargando el salto.
+        const expected = previous && previous.position +
+          (previous.paused ? 0 : (now - previous.time) / 1000);
+        const sameSeek = player.seeking && previous && !paused &&
+          Math.abs(position - expected) < 0.55;
+        if (!sameSeek && drift > (paused ? 0.12 : 0.55)) {
+          player.currentTime = target;
+        }
         if (paused) {
           player.pause();
           respond({});

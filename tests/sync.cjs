@@ -141,26 +141,73 @@ async function checkSync(directory) {
   await waitText(host.popup, '#count', '2 en la sala');
   assert.deepEqual(pageErrors, []);
   console.log('PASS — reconexión automática del anfitrión.');
+
+  await host.popup.getByRole('button', { name: 'Copiar enlace de invitación' }).click();
+  const link = await host.popup.evaluate(() => navigator.clipboard.text);
+  assert.equal(link, url + '#daleplay=' + code);
+  await guest.popup.getByRole('button', { name: 'Salir de la sala' }).click();
+  await waitText(host.popup, '#count', '1 en la sala');
+  await guest.demo.goto('about:blank');
+  await guest.demo.goto(link);
+  await waitText(host.popup, '#count', '2 en la sala');
+  await command(host.demo, { paused: true, position: 12 });
+  await waitPlayback(guest.demo, { paused: true, position: 12 });
+  assert.deepEqual(pageErrors, []);
+  console.log('PASS — ingreso por enlace y sincronización del invitado.');
+  return link;
 }
 
-async function main() {
+function launchServer() {
   const executable = process.platform === 'win32' ? 'daleplay.exe' : 'daleplay';
-  const directory = await mkdtemp(path.join(root, 'target', 'sync-'));
-  const server = spawn(path.join(root, 'target', 'debug', executable), {
+  return spawn(path.join(root, 'target', 'debug', executable), {
     env: { ...process.env, DALEPLAY_BIND: '127.0.0.1:3190' },
     stdio: ['ignore', 'pipe', 'inherit'],
     windowsHide: true,
   });
+}
+
+async function shutdown(server) {
+  await Promise.all(contexts.splice(0).map(context => context.close().catch(console.error)));
+  if (server.pid && server.exitCode === null && server.signalCode === null) {
+    const done = once(server, 'exit');
+    server.kill();
+    await done;
+  }
+}
+
+async function main() {
+  const directory = await mkdtemp(path.join(root, 'target', 'sync-'));
+  let server = launchServer();
   try {
     await waitForServer(server);
-    await checkSync(directory);
+    const link = await checkSync(directory);
+    await shutdown(server);
+    server = launchServer();
+    await waitForServer(server);
+    const host = await openProfile(path.join(directory, 'host'));
+    const guest = await openProfile(path.join(directory, 'guest'));
+    await guest.demo.goto(link);
+    await host.popup.getByRole('button', { name: 'Retomar mi sala' }).click();
+    await waitText(host.popup, '#count', '2 en la sala');
+    await waitText(guest.popup, '#role', 'Invitado');
+    await waitPlayback(host.demo, { position: 12, paused: true });
+    await waitPlayback(guest.demo, { position: 12, paused: true });
+    await command(host.demo, { paused: false });
+    await waitPlayback(guest.demo, { paused: false });
+    assert.deepEqual(pageErrors, []);
+    console.log('PASS — misma sala, posición y roles tras reiniciar el servidor y ambos perfiles.');
+    await host.popup.getByRole('button', { name: 'Salir de la sala' }).click();
+    await host.popup.locator('#resume').waitFor({ state: 'visible' });
+    await host.worker.evaluate(async () => {
+      const saved = await chrome.storage.local.get(null);
+      for (const room of Object.values(saved)) room.updated -= 24 * 60 * 60 * 1000;
+      await chrome.storage.local.set(saved);
+    });
+    await host.popup.locator('#resume').waitFor({ state: 'hidden' });
+    assert.equal(await host.worker.evaluate(async () => Object.keys(await chrome.storage.local.get(null)).length), 0);
+    console.log('PASS — caducidad simulada a las 24 horas.');
   } finally {
-    await Promise.all(contexts.map(context => context.close().catch(console.error)));
-    if (server.pid && server.exitCode === null && server.signalCode === null) {
-      const done = once(server, 'exit');
-      server.kill();
-      await done;
-    }
+    await shutdown(server);
     await rm(directory, { recursive: true, force: true, maxRetries: 5 });
   }
 }

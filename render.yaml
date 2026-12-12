@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: daleplay
+    runtime: rust
+    plan: free
+    buildCommand: cargo build --release --locked
+    startCommand: ./target/release/daleplay
+    healthCheckPath: /health
+    autoDeployTrigger: "off"

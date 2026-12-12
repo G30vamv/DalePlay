@@ -20,16 +20,19 @@ async function refresh() {
   byId('home').hidden = Boolean(current);
   byId('room').hidden = !current;
   if (!current) {
+    byId('resume').hidden = !(await message('can_resume'));
     show(temporary || 'Conecta el reproductor de esta pestaña a una sala.');
     return;
   }
   byId('role').textContent = current.role === 'host' ? 'Anfitrión' : 'Invitado';
   byId('count').textContent = current.participants ? current.participants + ' en la sala' : '';
   byId('copy').hidden = !current.code || Boolean(current.error);
+  byId('invite').hidden = !current.invitation || Boolean(current.error);
   if (current.error) show(current.error);
   else if (!current.connected) show(current.code ? 'Reconectando…' : 'Conectando…');
   else if (current.playerMissing) show('El reproductor cambió. Sal y vuelve a unirte desde el video.');
   else if (current.blocked) show('Pulsa reproducir en esta pestaña para permitir la sincronización.');
+  else if (current.saveFailed) show('No se pudo guardar la sala en este perfil.');
   else if (current.hostOnline === false) show('Esperando a que vuelva el anfitrión.');
   else show(temporary || 'Sala conectada.');
 }
@@ -51,6 +54,7 @@ async function act(type, code) {
 }
 
 byId('create').onclick = () => act('create');
+byId('resume').onclick = () => act('resume');
 byId('leave').onclick = () => act('leave');
 byId('join').onsubmit = event => {
   event.preventDefault();
@@ -68,6 +72,17 @@ byId('copy').onclick = async () => {
     temporary = 'Código copiado.';
   } catch {
     temporary = current.code;
+  }
+  show(temporary);
+};
+
+byId('invite').onclick = async () => {
+  const link = current.invitation;
+  try {
+    await navigator.clipboard.writeText(link);
+    temporary = 'Enlace copiado.';
+  } catch {
+    temporary = link;
   }
   show(temporary);
 };

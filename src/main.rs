@@ -9,6 +9,7 @@ use axum::{
     routing::get,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -65,6 +66,25 @@ struct Room {
     media: String,
     host_key: Uuid,
     state: watch::Sender<RoomState>,
+    empty_since: Option<Instant>,
+}
+
+const RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
+
+// Tras reiniciar, la clave privada permite demostrar la propiedad del mismo código.
+fn room_code(key: Uuid, media: &str) -> Uuid {
+    let digest = Sha256::new()
+        .chain_update(key.as_bytes())
+        .chain_update(media)
+        .finalize();
+    Uuid::from_bytes(digest[..16].try_into().unwrap())
+}
+
+fn prune(rooms: &mut HashMap<Uuid, Room>) {
+    rooms.retain(|_, room| {
+        room.empty_since
+            .is_none_or(|since| since.elapsed() < RETENTION)
+    });
 }
 
 type Rooms = Arc<Mutex<HashMap<Uuid, Room>>>;
@@ -111,13 +131,28 @@ enum Reply {
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
-    let address = std::env::var("DALEPLAY_BIND").unwrap_or_else(|_| "127.0.0.1:3190".into());
+    let address = std::env::var("DALEPLAY_BIND").unwrap_or_else(|_| {
+        std::env::var("PORT")
+            .map(|port| format!("0.0.0.0:{port}"))
+            .unwrap_or_else(|_| "127.0.0.1:3190".into())
+    });
     let listener = TcpListener::bind(address).await?;
     let app = Router::new()
+        .route("/health", get(|| async { "ok" }))
         .route("/", get(|| async { Html(include_str!("demo.html")) }))
         .route("/demo.wav", get(demo_audio))
         .route("/room", get(upgrade))
-        .with_state(Rooms::default());
+        .with_state({
+            let rooms = Rooms::default();
+            let cleanup = rooms.clone();
+            tokio::spawn(async move {
+                loop {
+                    time::sleep(Duration::from_secs(60)).await;
+                    prune(&mut *cleanup.lock().await);
+                }
+            });
+            rooms
+        });
     println!("DalePlay · http://{}", listener.local_addr()?);
     axum::serve(listener, app).await
 }
@@ -161,33 +196,27 @@ async fn admit(
     request: Request,
 ) -> Result<(Uuid, Option<Uuid>, watch::Receiver<RoomState>), &'static str> {
     let mut rooms = rooms.lock().await;
+    prune(&mut rooms);
     match request {
         Request::Create { media, playback } if !media.is_empty() && valid(playback) => {
-            if rooms.len() >= 500 {
-                return Err("El servidor alcanzó su límite de salas.");
+            create_room(&mut rooms, media, playback, Uuid::new_v4())
+        }
+        Request::Resume {
+            code,
+            key,
+            media,
+            playback,
+        } if !rooms.contains_key(&code) => {
+            if media.is_empty() || !valid(playback) || room_code(key, &media) != code {
+                return Err("Invitación de anfitrión inválida.");
             }
-            let code = Uuid::new_v4();
-            let key = Uuid::new_v4();
-            let (state, receiver) = watch::channel(RoomState {
-                timeline: Timeline::new(playback),
-                participants: 1,
-                host_online: true,
-            });
-            rooms.insert(
-                code,
-                Room {
-                    media,
-                    host_key: key,
-                    state,
-                },
-            );
-            Ok((code, Some(key), receiver))
+            create_room(&mut rooms, media, playback, key)
         }
         Request::Join { code, ref media }
         | Request::Resume {
             code, ref media, ..
         } => {
-            let room = rooms.get(&code).ok_or("No se encontró la sala.")?;
+            let room = rooms.get_mut(&code).ok_or("No se encontró la sala.")?;
             if &room.media != media {
                 return Err("Abre el mismo video que el anfitrión.");
             }
@@ -210,11 +239,39 @@ async fn admit(
                 }
                 _ => None,
             };
+            room.empty_since = None;
             room.state.send_modify(|state| state.participants += 1);
             Ok((code, key, room.state.subscribe()))
         }
         _ => Err("Solicitud de sala inválida."),
     }
+}
+
+fn create_room(
+    rooms: &mut HashMap<Uuid, Room>,
+    media: String,
+    playback: Playback,
+    key: Uuid,
+) -> Result<(Uuid, Option<Uuid>, watch::Receiver<RoomState>), &'static str> {
+    if rooms.len() >= 500 {
+        return Err("El servidor alcanzó su límite de salas.");
+    }
+    let code = room_code(key, &media);
+    let (state, receiver) = watch::channel(RoomState {
+        timeline: Timeline::new(playback),
+        participants: 1,
+        host_online: true,
+    });
+    rooms.insert(
+        code,
+        Room {
+            media,
+            host_key: key,
+            state,
+            empty_since: None,
+        },
+    );
+    Ok((code, Some(key), receiver))
 }
 
 async fn session(mut socket: WebSocket, rooms: Rooms) {
@@ -264,8 +321,8 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
             }
         }
     }
-    let guard = rooms.lock().await;
-    if let Some(room) = guard.get(&code) {
+    let mut guard = rooms.lock().await;
+    if let Some(room) = guard.get_mut(&code) {
         room.state.send_modify(|state| {
             state.participants -= 1;
             if key.is_some() {
@@ -277,15 +334,7 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
             }
         });
         if room.state.borrow().participants == 0 {
-            drop(guard);
-            time::sleep(Duration::from_secs(45)).await;
-            let mut guard = rooms.lock().await;
-            if guard
-                .get(&code)
-                .is_some_and(|room| room.state.borrow().participants == 0)
-            {
-                guard.remove(&code);
-            }
+            room.empty_since = Some(Instant::now());
         }
     }
 }
