@@ -16,6 +16,8 @@ fn main() {
         .manage(transport::Connection::default())
         .invoke_handler(tauri::generate_handler![
             browsers::detected,
+            browsers::profiles,
+            browsers::install,
             browsers::prepare,
             browsers::open_browser,
             room_checked,

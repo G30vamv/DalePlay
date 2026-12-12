@@ -20,13 +20,17 @@ incluidos esos que casi nadie conoce.
 ¿Hay alguna página que usas para ver videos con tus amigos?
 Cuéntame cuál es en la sección Issues de GitHub. ¡Me gustaría probarla!
 
-DalePlay 0.2.0
+DalePlay 0.2.1
 
 Descargas en https://github.com/G30vamv/DalePlay/releases/latest
 
 Para ver una página juntos, cada persona necesita la extensión. En la
-app elige «Instalar extensión», selecciona el navegador y prepara los
-archivos. La última confirmación se hace en el navegador.
+app elige «Instalar extensión» y selecciona el navegador y el perfil.
+En Windows, la instalación automática para Brave y navegadores Chromium
+compatibles abre el administrador del perfil elegido. Si das permiso,
+activa el modo de desarrollador y lo deja encendido para que funcione
+la extensión sin empaquetar. Guarda tus pestañas si tienes que reiniciar.
+Si tu navegador no ofrece instalación automática, usa el método manual.
 
 • Chrome, Edge, Brave, Chromium, Opera, Opera GX y Vivaldi. Abre el
   administrador de extensiones, activa el modo de desarrollador y carga
@@ -37,7 +41,9 @@ archivos. La última confirmación se hace en el navegador.
 • También puedes descomprimir el ZIP de tu navegador sin usar la app.
   Safari y los navegadores móviles quedan fuera de esta versión.
 
-Abre el mismo contenido, crea una sala y comparte el código. Para
+Abre el mismo contenido, crea una sala y comparte el código.
+Con clientes y servidor compatibles, todos pueden pausar y reproducir.
+Solo el anfitrión puede cambiar la posición de toda la sala. Para
 páginas públicas también puedes copiar el enlace cuando esté disponible.
 Verifica la dirección antes de compartirla. Cada participante necesita
 acceso propio al contenido. Los anuncios y algunos reproductores pueden

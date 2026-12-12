@@ -37,6 +37,13 @@ function playback() {
 function send(data) {
   if (session?.socket.readyState === WebSocket.OPEN) session.socket.send(JSON.stringify(data));
 }
+for (const event of ['play', 'pause']) {
+  video.addEventListener(event, e => {
+    if (!session || session.host || !session.shared || !e.isTrusted || !navigator.userActivation.isActive ||
+        video.ended || video.seeking || video.paused !== (event === 'pause') || video.paused === session.paused) return;
+    send({ type: 'set_paused', paused: video.paused });
+  });
+}
 for (const event of ['playing','pause','waiting','seeked','seeking','ended']) {
   video.addEventListener(event, () => {
     if (session?.host && session.key) send({ type: 'playback', playback: playback() });
@@ -100,8 +107,18 @@ function connect(room) {
     } else if (message.type === 'joined') {
       room.attempt = 0;
       room.key = message.key;
+      if (room.host) send({ type: 'enable_controls' });
       el('share').value = room.code = message.code;
+    } else if (message.type === 'set_paused' && room.host) {
+      if (message.paused) video.pause();
+      else video.play().catch(() => {
+        if (session !== room || room.socket !== socket) return;
+        statusText('Pulsa reproducir para permitir el inicio');
+        send({ type: 'playback', playback: playback() });
+      });
     } else if (message.type === 'state') {
+      room.shared = Boolean(message.shared_controls && message.host_online);
+      room.paused = message.playback.paused;
       statusText((room.host ? 'Anfitrión' : 'Invitado') + ' · ' + message.participants + ' en la sala');
       if (room.host) return;
       const { position, paused } = message.playback;
@@ -114,6 +131,7 @@ function connect(room) {
   socket.onclose = () => {
     if (session !== room) return;
     clearInterval(room.ping);
+    room.shared = false;
     if (!room.host) video.pause();
     if (++room.attempt > 12) {
       leave();

@@ -60,12 +60,14 @@ struct RoomState {
     timeline: Timeline,
     participants: u32,
     host_online: bool,
+    shared_controls: bool,
 }
 
 struct Room {
     media: String,
     host_key: Uuid,
     state: watch::Sender<RoomState>,
+    controls: watch::Sender<bool>,
     empty_since: Option<Instant>,
 }
 
@@ -109,6 +111,10 @@ enum Request {
     Playback {
         playback: Playback,
     },
+    EnableControls,
+    SetPaused {
+        paused: bool,
+    },
     Ping,
     Probe {
         nonce: u32,
@@ -118,6 +124,9 @@ enum Request {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Reply {
+    SetPaused {
+        paused: bool,
+    },
     Pong {
         nonce: u32,
     },
@@ -129,6 +138,7 @@ enum Reply {
         playback: Playback,
         participants: u32,
         host_online: bool,
+        shared_controls: bool,
     },
     Error {
         message: &'static str,
@@ -282,6 +292,7 @@ fn create_room(
         timeline: Timeline::new(playback),
         participants: 1,
         host_online: true,
+        shared_controls: false,
     });
     rooms.insert(
         code,
@@ -289,6 +300,7 @@ fn create_room(
             media,
             host_key: key,
             state,
+            controls: watch::channel(playback.paused).0,
             empty_since: None,
         },
     );
@@ -312,6 +324,9 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
         }
     };
 
+    // Solo el anfitrión recibe solicitudes. Su reproductor confirma el cambio
+    // y conserva la autoridad sobre la posición, incluso durante una búsqueda.
+    let mut controls = rooms.lock().await[&code].controls.subscribe();
     if send(&mut socket, Reply::Joined { code, key }).await {
         let mut heartbeat = time::interval(Duration::from_secs(2));
         let mut last_seen = Instant::now();
@@ -323,6 +338,19 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                         let request = serde_json::from_str(&text);
                         if let Ok(Request::Probe { nonce }) = request {
                             if !send(&mut socket, Reply::Pong { nonce }).await { break; }
+                        } else if let Ok(Request::EnableControls) = request
+                            && key.is_some() && let Some(room) = rooms.lock().await.get(&code)
+                        {
+                            room.state.send_if_modified(|state| {
+                                let changed = !state.shared_controls;
+                                state.shared_controls = true;
+                                changed
+                            });
+                        } else if let Ok(Request::SetPaused { paused }) = request
+                            && key.is_none() && let Some(room) = rooms.lock().await.get(&code)
+                            && room.state.borrow().shared_controls
+                        {
+                            room.controls.send_replace(paused);
                         } else if let Ok(Request::Playback { playback }) = request
                             && key.is_some() && valid(playback)
                             && let Some(room) = rooms.lock().await.get(&code)
@@ -332,6 +360,10 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                     }
                     Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                     _ => break,
+                },
+                _ = controls.changed(), if key.is_some() => {
+                    let paused = *controls.borrow_and_update();
+                    if !send(&mut socket, Reply::SetPaused { paused }).await { break; }
                 },
                 _ = receiver.changed() => {
                     let state = *receiver.borrow_and_update();
@@ -351,6 +383,7 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
             state.participants -= 1;
             if key.is_some() {
                 state.host_online = false;
+                state.shared_controls = false;
                 state.timeline = Timeline::new(Playback {
                     paused: true,
                     ..state.timeline.snapshot()
@@ -370,6 +403,7 @@ async fn send_state(socket: &mut WebSocket, state: RoomState) -> bool {
             playback: state.timeline.snapshot(),
             participants: state.participants,
             host_online: state.host_online,
+            shared_controls: state.shared_controls,
         },
     )
     .await

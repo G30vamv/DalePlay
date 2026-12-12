@@ -60,6 +60,13 @@
   }
 
   function publish(event) {
+    if (role === 'guest' && event.target === player && lastGuestState &&
+        (event.type === 'play' || event.type === 'pause') && event.isTrusted &&
+        navigator.userActivation.isActive && !inAd && !advertising() && !player.ended &&
+        !player.seeking && player.paused === (event.type === 'pause') &&
+        player.paused !== lastGuestState.paused) {
+      chrome.runtime.sendMessage({ type: 'set_paused', paused: player.paused }).catch(() => {});
+    }
     if (role === 'host' && event.target === player) {
       chrome.runtime.sendMessage({ type: 'playback', playback: read() }).catch(() => {});
     }
@@ -100,6 +107,18 @@
         player.currentTime = message.position;
       }
       respond({ ready: true, playback: read() });
+    }
+    if (message.type === 'set_paused' && role === 'host') {
+      if (!player?.isConnected || advertising() || inAd) {
+        respond({ unavailable: true });
+      } else if (message.paused) {
+        player.pause();
+        respond({ playback: read() });
+      } else {
+        player.play().then(() => respond({ playback: read() }))
+          .catch(() => respond({ blocked: true, playback: read() }));
+        return true;
+      }
     }
     if (message.type === 'read_player') {
       respond(player?.isConnected ? { playback: read() } : null);

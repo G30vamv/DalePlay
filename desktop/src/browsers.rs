@@ -197,7 +197,8 @@ fn extract(root: &Path, firefox: bool) -> io::Result<PathBuf> {
     };
     let directory = root
         .join(if firefox { "Firefox" } else { "Chromium" })
-        .join(env!("CARGO_PKG_VERSION"));
+        .join(env!("CARGO_PKG_VERSION"))
+        .join("shared-controls");
     fs::create_dir_all(&directory)?;
     for (name, content) in files {
         let file = directory.join(name);
@@ -229,6 +230,106 @@ pub fn prepare(app: tauri::AppHandle, name: String) -> Result<String, ()> {
         .join("Extensions");
     let target = extract(&root, browser.name == "Firefox").map_err(|_| ())?;
     Ok(target.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub fn profiles(name: String) -> Vec<(String, String)> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let relative = match name.as_str() {
+        "Brave" => "BraveSoftware/Brave-Browser",
+        "Chrome" => "Google/Chrome",
+        "Edge" => "Microsoft/Edge",
+        "Chromium" => "Chromium",
+        "Vivaldi" => "Vivaldi",
+        _ => return Vec::new(),
+    };
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+        return Vec::new();
+    };
+    let root = PathBuf::from(local).join(relative).join("User Data");
+    let Some(state) = fs::read(root.join("Local State"))
+        .ok()
+        .and_then(|data| serde_json::from_slice::<serde_json::Value>(&data).ok())
+    else {
+        return Vec::new();
+    };
+    let Some(cache) = state["profile"]["info_cache"].as_object() else {
+        return Vec::new();
+    };
+    cache
+        .iter()
+        .filter(|(id, _)| {
+            let safe = id.as_str() == "Default"
+                || id
+                    .strip_prefix("Profile ")
+                    .is_some_and(|s| !s.is_empty() && s.bytes().all(|n| n.is_ascii_digit()));
+            safe && root.join(id).join("Preferences").is_file()
+        })
+        .map(|(id, info)| (id.clone(), info["name"].as_str().unwrap_or(id).to_string()))
+        .collect()
+}
+
+#[tauri::command]
+pub async fn install(app: tauri::AppHandle, name: String, profile: String) -> Result<String, ()> {
+    if !profiles(name.clone()).iter().any(|(id, _)| id == &profile) {
+        return Err(());
+    }
+    let folder = prepare(app, name.clone())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let browser = lookup(&name)?;
+        let program = executable(browser).ok_or(())?;
+        let marker = format!(
+            "127.0.0.1:0/daleplay-{:x}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| ())?
+                .as_nanos()
+        );
+        Command::new(&program)
+            .arg(format!("--profile-directory={profile}"))
+            .arg("--force-renderer-accessibility")
+            .arg("--new-window")
+            .arg(format!("http://{marker}"))
+            .spawn()
+            .map_err(|_| ())?;
+        run_install(&program, browser.page, &marker, &folder)
+    })
+    .await
+    .map_err(|_| ())?
+}
+
+#[cfg(not(windows))]
+fn run_install(_: &Path, _: &str, _: &str, _: &str) -> Result<String, ()> {
+    Err(())
+}
+
+#[cfg(windows)]
+fn run_install(program: &Path, page: &str, marker: &str, folder: &str) -> Result<String, ()> {
+    use std::os::windows::process::CommandExt;
+    let shell = PathBuf::from(std::env::var_os("SystemRoot").ok_or(())?)
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let result = Command::new(shell)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            include_str!("install.ps1"),
+        ])
+        .env("DALEPLAY_EXE", program)
+        .env("DALEPLAY_PAGE", page)
+        .env("DALEPLAY_MARK", marker)
+        .env("DALEPLAY_DIR", folder)
+        .creation_flags(0x08000000)
+        .output()
+        .map_err(|_| ())?;
+    let status = String::from_utf8_lossy(&result.stdout).trim().to_string();
+    if result.status.success() && matches!(status.as_str(), "installed" | "existing") {
+        Ok(status)
+    } else {
+        Err(())
+    }
 }
 
 #[cfg(test)]

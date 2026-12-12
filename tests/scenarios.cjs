@@ -84,6 +84,8 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
       await page.addInitScript(index => {
         window.__TAURI__ = { core: { invoke: async (name, args) => {
           if (name === 'detected') return index ? ['Firefox'] : ['Chrome', 'Brave'];
+          if (name === 'profiles') return [['Default', 'Uno'], ['Profile 1', 'Dos']];
+          if (name === 'install' && args.name === 'Brave' && args.profile === 'Profile 1') return 'installed';
           if (name === 'prepare') return args.name === 'Firefox' ? 'Firefox/manifest.json' : 'Chromium';
           throw new Error('Acción inesperada');
         } } };
@@ -94,6 +96,11 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
       if (!i) {
         assert.ok(await page.isDisabled('#prepare'));
         await page.selectOption('#browser', 'Brave');
+        await page.waitForSelector('#profile');
+        assert.ok(await page.isDisabled('#install'));
+        await page.selectOption('#profile', 'Profile 1');
+        await page.click('#install');
+        await waitText(page, '#progress', 'DalePlay instalado');
       }
       await page.click('#prepare');
       await page.waitForSelector('#folder');
@@ -113,6 +120,11 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
     await guest.waitForFunction(() => Math.abs(document.querySelector('video').currentTime - 37) < .15);
     await host.evaluate(() => document.querySelector('video').play());
     await guest.waitForFunction(() => !document.querySelector('video').paused);
+    await guest.evaluate(() => document.querySelector('video').pause());
+    await host.waitForFunction(() => document.querySelector('video').paused);
+    await guest.evaluate(() => document.querySelector('video').play());
+    await host.waitForFunction(() => !document.querySelector('video').paused);
+    console.log('PASS — pausa y reproducción desde el invitado de escritorio.');
     await host.click('#leave');
     await waitText(guest, '#status', 'Esperando');
     console.log('PASS — interfaz de escritorio en Chromium, dos archivos, salto, reproducción y salida.');

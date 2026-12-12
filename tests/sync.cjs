@@ -10,6 +10,7 @@ const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '..');
 let extension = path.join(root, 'extension');
 const url = 'http://127.0.0.1:3190/';
+const home = process.env.DALEPLAY_ONLINE ? 'https://daleplay-ny15.onrender.com/' : url;
 const contexts = [];
 const pageErrors = [];
 
@@ -43,7 +44,6 @@ async function openProfile(directory) {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   const demo = context.pages()[0] ?? await context.newPage();
   demo.on('pageerror', error => pageErrors.push(error.message));
-  const home = process.env.DALEPLAY_ONLINE ? 'https://daleplay-ny15.onrender.com/' : url;
   for (let attempt = 0; ; attempt++) {
     const response = await demo.goto(home, { timeout: 90000 });
     if (await demo.locator('audio').count()) break;
@@ -127,11 +127,29 @@ async function checkSync(directory) {
     await waitPlayback(guest.demo, { paused: false });
   }
 
+  await command(guest.demo, { paused: true });
+  await waitPlayback(host.demo, { paused: true });
+  await sleep(2200);
+  await waitPlayback(guest.demo, { paused: true });
+  await command(guest.demo, { paused: false });
+  await waitPlayback(host.demo, { paused: false });
+  await waitText(guest.popup, '#control', 'Pausar para todos');
+  await guest.popup.click('#control');
+  await waitPlayback(host.demo, { paused: true });
+  await waitText(guest.popup, '#control', 'Reproducir para todos');
+  await guest.popup.click('#control');
+  await waitPlayback(host.demo, { paused: false });
+  await waitPlayback(guest.demo, { paused: false });
+  console.log('PASS — invitado controla la sala desde el reproductor y desde la extensión.');
+
   await command(host.demo, { paused: true });
   await waitPlayback(guest.demo, { paused: true });
   await command(host.demo, { position: 37 });
   await waitPlayback(guest.demo, { position: 37, paused: true });
-  console.log('PASS — reproducción, pausa y salto en pausa.');
+  await command(guest.demo, { position: 8 });
+  await waitPlayback(guest.demo, { position: 37, paused: true });
+  await waitPlayback(host.demo, { position: 37, paused: true });
+  console.log('PASS — pausa compartida y saltos exclusivos del anfitrión.');
 
   await command(host.demo, { paused: false });
   await waitPlayback(guest.demo, { paused: false });
@@ -148,11 +166,15 @@ async function checkSync(directory) {
   await waitPlayback(guest.demo, { paused: false });
   await waitText(host.popup, '#count', '2 en la sala');
   assert.deepEqual(pageErrors, []);
-  console.log('PASS — reconexión automática del anfitrión.');
+  await command(guest.demo, { paused: true });
+  await waitPlayback(host.demo, { paused: true });
+  await command(guest.demo, { paused: false });
+  await waitPlayback(host.demo, { paused: false });
+  console.log('PASS — reconexión automática del anfitrión y recuperación del control compartido.');
 
   await host.popup.getByRole('button', { name: 'Copiar enlace de invitación' }).click();
   const link = await host.popup.evaluate(() => navigator.clipboard.text);
-  assert.equal(link, url + '#daleplay=' + code);
+  assert.ok(link === home + '#daleplay=' + code, 'Enlace de invitación inesperado');
   await guest.popup.getByRole('button', { name: 'Salir de la sala' }).click();
   await waitText(host.popup, '#count', '1 en la sala');
   await guest.demo.goto('about:blank');
@@ -177,7 +199,7 @@ function launchServer() {
 
 async function shutdown(server) {
   await Promise.all(contexts.splice(0).map(context => context.close().catch(console.error)));
-  if (server.pid && server.exitCode === null && server.signalCode === null) {
+  if (server?.pid && server.exitCode === null && server.signalCode === null) {
     const done = once(server, 'exit');
     server.kill();
     await done;
@@ -186,10 +208,16 @@ async function shutdown(server) {
 
 async function main() {
   const directory = await mkdtemp(path.join(root, 'target', 'sync-'));
-  let server = launchServer();
+  let server;
   try {
+    if (process.env.DALEPLAY_ONLINE) {
+      extension = path.join(root, 'target/extension-online');
+      if (process.env.DALEPLAY_EXTERNAL) await external(directory);
+      else await checkSync(directory);
+      return;
+    }
+    server = launchServer();
     await waitForServer(server);
-    if (process.env.DALEPLAY_ONLINE && !process.env.DALEPLAY_EXTERNAL) throw new Error('Usa DALEPLAY_EXTERNAL para Internet.');
     if (process.env.DALEPLAY_GENERIC) {
       await generic(directory);
       await desktop();

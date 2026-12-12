@@ -158,9 +158,19 @@ function connect(session) {
       session.key = message.key;
       delete session.resumePlayback;
       session.connected = true;
+      session.shared = false;
+      if (session.role === 'host') send(session, { type: 'enable_controls' });
       session.attempts = 0;
     }
+    if (message.type === 'set_paused' && session.role === 'host' && !session.recovery) {
+      const result = await toPlayer(session, { type: 'set_paused', paused: message.paused }).catch(() => null);
+      if (sessions.get(tabId) !== session || session.socket !== socket || session.recovery) return;
+      session.blocked = Boolean(result?.blocked);
+      if (result?.playback) send(session, { type: 'playback', playback: result.playback });
+    }
     if (message.type === 'state') {
+      session.shared = Boolean(message.shared_controls && message.host_online);
+      session.paused = message.playback.paused;
       session.participants = message.participants;
       session.hostOnline = message.host_online;
       if (session.recovery) return;
@@ -356,10 +366,20 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     openInvitation(sender.tab.id, message.url).then(result => respond(result || {}), () => respond({}));
     return true;
   }
+  if (message.type === 'set_paused' && sender.tab) {
+    const session = sessions.get(sender.tab.id);
+    if (session?.role === 'guest' && session.shared && session.connected && !session.recovery &&
+        sender.frameId === session.frameId && (!session.documentId || sender.documentId === session.documentId) &&
+        typeof message.paused === 'boolean') {
+      send(session, { type: 'set_paused', paused: message.paused });
+    }
+    return;
+  }
   if (message.type === 'playback' && sender.tab) {
     const session = sessions.get(sender.tab.id);
     if (session?.role === 'host' && sender.frameId === session.frameId &&
         (!session.documentId || sender.documentId === session.documentId) && session.connected && !session.recovery) {
+      if (!message.playback.paused) session.blocked = false;
       send(session, { type: 'playback', playback: message.playback });
     }
     return;
@@ -367,6 +387,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.url !== chrome.runtime.getURL('popup.html')) return;
   const tabId = message.tabId;
   const session = sessions.get(tabId);
+  if (message.type === 'room_play' || message.type === 'room_pause') {
+    if (session?.role === 'guest' && session.shared && session.connected && !session.recovery) {
+      send(session, { type: 'set_paused', paused: message.type === 'room_pause' });
+      respond({});
+    } else respond({ error: 'El control compartido no está disponible.' });
+    return;
+  }
   if (message.type === 'permit_invite') {
     chrome.tabs.get(tabId).then(tab => openInvitation(tabId, tab.url))
       .then(result => respond(result || {}), () => respond({}));
@@ -382,7 +409,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     else {
       const { role, code, participants, connected, hostOnline, blocked, playerMissing, error } = session;
       respond({ role, code, participants, connected, hostOnline, blocked, playerMissing, error,
-        ad: session.ad, rtt: session.rtt, saveFailed: session.saveFailed,
+        shared: session.shared, paused: session.paused, ad: session.ad, rtt: session.rtt, saveFailed: session.saveFailed,
         page: session.media !== demo && !invitationLink(session.media, code) ? session.page : null,
         invitation: invitationLink(session.media, code, session.page) });
     }

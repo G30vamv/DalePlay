@@ -25,6 +25,8 @@ async function refresh() {
     return;
   }
   byId('role').textContent = current.role === 'host' ? 'Anfitrión' : 'Invitado';
+  byId('control').hidden = current.role !== 'guest' || !current.connected || !current.shared || current.ad;
+  byId('control').textContent = current.paused ? 'Reproducir para todos' : 'Pausar para todos';
   byId('count').textContent = current.participants ? current.participants + ' en la sala' : '';
   byId('copy').hidden = !current.code || Boolean(current.error);
   if (byId('page').textContent !== (current.page || '')) byId('public').checked = false;
@@ -34,6 +36,7 @@ async function refresh() {
   byId('invite').hidden = !current.invitation || Boolean(current.error);
   if (current.error) show(current.error);
   else if (!current.connected) show(current.code ? 'Reconectando…' : 'Conectando…');
+  else if (current.role === 'guest' && current.hostOnline && !current.shared) show('Solo controla el anfitrión. El control compartido requiere una sala y un anfitrión actualizados.');
   else if (current.ad) show('Esperando a que termine el anuncio.');
   else if (current.playerMissing) show('El reproductor cambió. Sal y vuelve a unirte desde el video.');
   else if (current.blocked) show('Pulsa reproducir en esta pestaña para permitir la sincronización.');
@@ -58,6 +61,7 @@ async function act(type, code) {
   }
 }
 
+byId('control').onclick = () => act(current.paused ? 'room_play' : 'room_pause');
 byId('create').onclick = () => act('create');
 byId('resume').onclick = () => act('resume');
 byId('leave').onclick = () => act('leave');

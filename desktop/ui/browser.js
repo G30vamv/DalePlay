@@ -5,7 +5,13 @@
   const choice = get('browser');
   let browsers = [];
   const progress = text => { get('progress').textContent = text; };
-  function select() {
+  const profile = get('profile');
+  let generation = 0;
+  async function select() {
+    const revision = ++generation;
+    get('profile-label').hidden = get('install').hidden = true;
+    profile.replaceChildren();
+    get('prepare').textContent = 'Instalación manual';
     const name = choice.value;
     const firefox = name === 'Firefox';
     get('location').hidden = true;
@@ -16,7 +22,37 @@
       ? 'En about:debugging#/runtime/this-firefox, pulsa «Cargar complemento temporal» y elige manifest.json. Deberás repetirlo al reiniciar Firefox.'
       : 'En Extensiones activa el modo de desarrollador, pulsa «Cargar descomprimida» y selecciona la carpeta preparada. El navegador requiere tu confirmación.';
     progress('');
+    if (!browsers.includes(name) || firefox) return;
+    const profiles = await invoke('profiles', { name }).catch(() => []);
+    if (revision !== generation || !profiles.length) return;
+    if (profiles.length > 1) profile.add(new Option('Selecciona tu perfil', ''));
+    for (const [id, label] of profiles) profile.add(new Option(label === id ? id : label + ' · ' + id, id));
+    get('install').disabled = !profile.value;
+    get('profile-label').hidden = get('install').hidden = false;
+    get('steps').textContent = 'Se abrirá una ventana de ' + name + ' en tu perfil. DalePlay activará el modo de desarrollador y lo dejará activo para que funcione la extensión local. No cierres la ventana durante la instalación.';
   }
+  profile.onchange = () => {
+    get('install').disabled = !profile.value;
+    progress('');
+  };
+  get('install').onclick = async () => {
+    if (!choice.value || !profile.value) return;
+    const controls = [choice, profile, get('install'), get('prepare'), get('installer').querySelector('.close')];
+    for (const control of controls) control.disabled = true;
+    get('installer').oncancel = event => event.preventDefault();
+    progress('Instalando en ' + choice.value + '…');
+    try {
+      const result = await invoke('install', { name: choice.value, profile: profile.value });
+      progress(result === 'installed'
+        ? 'DalePlay instalado. Ya puedes abrir un video en este perfil.'
+        : 'DalePlay ya figura en este perfil. Comprueba que esté habilitado.');
+    } catch {
+      progress('No se pudo verificar la instalación. Atiende cualquier aviso del navegador y vuelve a intentarlo. Si hace falta reiniciar, guarda tus pestañas y ciérralo primero. Comprueba el modo de desarrollador si decides cancelar.');
+    } finally {
+      for (const control of controls) control.disabled = false;
+      get('installer').oncancel = null;
+    }
+  };
   choice.onchange = select;
   get('setup').hidden = false;
   get('setup').onclick = async () => {
@@ -30,17 +66,22 @@
     get('detected').textContent = browsers.length
       ? 'Detectados en tu equipo · ' + browsers.join(', ')
       : 'No se detectaron navegadores. Puedes preparar los archivos igualmente.';
-    select();
+    await select();
     get('installer').showModal();
   };
   get('prepare').onclick = async () => {
     const name = choice.value;
     if (!name) return;
+    ++generation;
+    get('install').hidden = get('profile-label').hidden = true;
     choice.disabled = get('prepare').disabled = true;
     try {
       get('folder').value = await invoke('prepare', { name });
       get('location').hidden = false;
       get('prepare').hidden = true;
+      get('steps').textContent = name === 'Firefox'
+        ? 'En about:debugging abre Este Firefox y carga manifest.json como complemento temporal.'
+        : 'En Extensiones activa el modo de desarrollador y carga la carpeta sin comprimir.';
       progress('Archivos listos. Completa la instalación en el navegador.');
     } catch {
       progress('No se pudo preparar la extensión. Revisa el espacio y los permisos de la aplicación.');
