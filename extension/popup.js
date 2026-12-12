@@ -27,14 +27,19 @@ async function refresh() {
   byId('role').textContent = current.role === 'host' ? 'Anfitrión' : 'Invitado';
   byId('count').textContent = current.participants ? current.participants + ' en la sala' : '';
   byId('copy').hidden = !current.code || Boolean(current.error);
+  if (byId('page').textContent !== (current.page || '')) byId('public').checked = false;
+  byId('confirm').hidden = !current.page;
+  byId('page').textContent = current.page || '';
+  byId('invite').disabled = Boolean(current.page && !byId('public').checked);
   byId('invite').hidden = !current.invitation || Boolean(current.error);
   if (current.error) show(current.error);
   else if (!current.connected) show(current.code ? 'Reconectando…' : 'Conectando…');
+  else if (current.ad) show('Esperando a que termine el anuncio.');
   else if (current.playerMissing) show('El reproductor cambió. Sal y vuelve a unirte desde el video.');
   else if (current.blocked) show('Pulsa reproducir en esta pestaña para permitir la sincronización.');
   else if (current.saveFailed) show('No se pudo guardar la sala en este perfil.');
   else if (current.hostOnline === false) show('Esperando a que vuelva el anfitrión.');
-  else show(temporary || 'Sala conectada.');
+  else show(temporary || (current.rtt == null ? 'Sala conectada.' : 'Sala conectada. Ida y vuelta al servidor en ' + current.rtt + ' ms.'));
 }
 
 async function act(type, code) {
@@ -77,6 +82,7 @@ byId('copy').onclick = async () => {
 };
 
 byId('invite').onclick = async () => {
+  if (current.page && !byId('public').checked) return;
   const link = current.invitation;
   try {
     await navigator.clipboard.writeText(link);
@@ -87,5 +93,37 @@ byId('invite').onclick = async () => {
   show(temporary);
 };
 
+byId('public').onchange = refresh;
+
+async function permissions() {
+  const home = chrome.runtime.getManifest().homepage_url;
+  const destination = tab.url?.startsWith(home + '#daleplay=') &&
+    new URLSearchParams(new URL(tab.url).hash.slice(1)).get('page');
+  const targets = destination ? [destination] : (await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: () => [...document.querySelectorAll('iframe[src]')].map(frame => frame.src)
+  }))[0].result;
+  const origins = new Set();
+  for (const target of targets) {
+    try {
+      const url = new URL(target);
+      if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password &&
+          url.origin !== new URL(tab.url).origin) origins.add(url.protocol + '//' + url.hostname + '/*');
+    } catch {}
+  }
+  for (const origin of origins) {
+    const permission = { origins: [origin] };
+    if (await chrome.permissions.contains(permission)) continue;
+    const button = document.createElement('button');
+    button.textContent = (destination ? 'Abrir invitación en ' : 'Permitir reproductor de ') + origin;
+    button.onclick = async () => {
+      if (!await chrome.permissions.request(permission)) return;
+      button.remove();
+      if (destination) await message('permit_invite');
+    };
+    byId('access').append(button);
+  }
+}
+permissions().catch(() => {});
 await refresh();
 setInterval(() => { if (!busy) refresh().catch(() => {}); }, 600);

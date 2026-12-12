@@ -9,7 +9,7 @@ permissions:
 jobs:
   sincronizacion:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -26,6 +26,8 @@ jobs:
         run: rustup default stable
       - name: Compilar el servidor
         run: cargo build --locked
+      - name: Verificar las salas
+        run: cargo test --locked
       - name: Instalar Playwright
         run: npm ci --no-audit --no-fund
       - name: Instalar Chromium en Linux
@@ -36,3 +38,29 @@ jobs:
         run: npx playwright install --no-shell chromium
       - name: Probar sincronización en dos perfiles
         run: npm test
+
+      - name: Dependencias de Tauri en Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Verificar los paquetes integrados
+        run: cargo test --locked --release --manifest-path desktop/Cargo.toml
+      - name: Compilar el cliente de escritorio
+        run: cargo build --locked --release --manifest-path desktop/Cargo.toml
+      - name: Preparar los binarios
+        shell: bash
+        run: |
+          mkdir -p target/portable
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cp desktop/target/release/daleplay-desktop.exe target/portable/DalePlay.exe
+            if [[ -f desktop/target/release/WebView2Loader.dll ]]; then
+              cp desktop/target/release/WebView2Loader.dll target/portable/
+            fi
+          else
+            tar -C desktop/target/release -czf target/portable/DalePlay.tar.gz daleplay-desktop
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DalePlay-${{ runner.os }}-${{ runner.arch }}
+          path: target/portable/
+          if-no-files-found: error
+          retention-days: 5

@@ -8,7 +8,7 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
 const root = path.resolve(__dirname, '..');
-const extension = path.join(root, 'extension');
+let extension = path.join(root, 'extension');
 const url = 'http://127.0.0.1:3190/';
 const contexts = [];
 const pageErrors = [];
@@ -33,6 +33,7 @@ async function waitForServer(server) {
 async function openProfile(directory) {
   const context = await chromium.launchPersistentContext(directory, {
     channel: 'chromium',
+    executablePath: process.env.DALEPLAY_BROWSER || undefined,
     headless: true,
     args: ['--disable-gpu', '--mute-audio', '--disable-extensions-except=' + extension, '--load-extension=' + extension],
   });
@@ -42,9 +43,16 @@ async function openProfile(directory) {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   const demo = context.pages()[0] ?? await context.newPage();
   demo.on('pageerror', error => pageErrors.push(error.message));
-  await demo.goto(url);
+  const home = process.env.DALEPLAY_ONLINE ? 'https://daleplay-ny15.onrender.com/' : url;
+  for (let attempt = 0; ; attempt++) {
+    const response = await demo.goto(home, { timeout: 90000 });
+    if (await demo.locator('audio').count()) break;
+    if (attempt >= 12) throw new Error('Demo no disponible. HTTP ' + response.status());
+    await sleep(5000);
+  }
   await demo.waitForFunction(() => document.querySelector('audio').readyState >= 3);
-  const [demoTab] = await worker.evaluate(url => chrome.tabs.query({ url }), url);
+  await demo.bringToFront();
+  const [demoTab] = await worker.evaluate(url => chrome.tabs.query({ url, active: true }), home);
   assert.ok(demoTab?.id, 'La extensión debe poder encontrar la pestaña de la demo.');
 
   const popup = await context.newPage();
@@ -150,6 +158,7 @@ async function checkSync(directory) {
   await guest.demo.goto('about:blank');
   await guest.demo.goto(link);
   await waitText(host.popup, '#count', '2 en la sala');
+  await guest.demo.waitForFunction(() => !location.hash);
   await command(host.demo, { paused: true, position: 12 });
   await waitPlayback(guest.demo, { paused: true, position: 12 });
   assert.deepEqual(pageErrors, []);
@@ -180,6 +189,16 @@ async function main() {
   let server = launchServer();
   try {
     await waitForServer(server);
+    if (process.env.DALEPLAY_ONLINE && !process.env.DALEPLAY_EXTERNAL) throw new Error('Usa DALEPLAY_EXTERNAL para Internet.');
+    if (process.env.DALEPLAY_GENERIC) {
+      await generic(directory);
+      await desktop();
+      return;
+    }
+    if (process.env.DALEPLAY_EXTERNAL) {
+      await external(directory);
+      return;
+    }
     const link = await checkSync(directory);
     await shutdown(server);
     server = launchServer();
@@ -188,10 +207,21 @@ async function main() {
     const guest = await openProfile(path.join(directory, 'guest'));
     await guest.demo.goto(link);
     await host.popup.getByRole('button', { name: 'Retomar mi sala' }).click();
-    await waitText(host.popup, '#count', '2 en la sala');
+    try {
+      await waitText(host.popup, '#count', '2 en la sala');
+    } catch (error) {
+      for (const peer of [host, guest]) {
+        console.error(await peer.popup.locator('#status').textContent(), await peer.worker.evaluate(() =>
+          [...sessions.values()].map(s => [s.role, s.connected, s.attempts, s.participants])));
+      }
+      throw error;
+    }
     await waitText(guest.popup, '#role', 'Invitado');
     await waitPlayback(host.demo, { position: 12, paused: true });
-    await waitPlayback(guest.demo, { position: 12, paused: true });
+    await waitPlayback(guest.demo, { position: 12, paused: true }).catch(async error => {
+      console.error('Posición', await position(guest.demo), await guest.popup.locator('#status').textContent());
+      throw error;
+    });
     await command(host.demo, { paused: false });
     await waitPlayback(guest.demo, { paused: false });
     assert.deepEqual(pageErrors, []);
@@ -206,11 +236,19 @@ async function main() {
     await host.popup.locator('#resume').waitFor({ state: 'hidden' });
     assert.equal(await host.worker.evaluate(async () => Object.keys(await chrome.storage.local.get(null)).length), 0);
     console.log('PASS — caducidad simulada a las 24 horas.');
+    if (url.startsWith('http:')) {
+      await generic(directory);
+      await desktop();
+    }
   } finally {
     await shutdown(server);
     await rm(directory, { recursive: true, force: true, maxRetries: 5 });
   }
 }
+
+const { generic, desktop, external } = require('./scenarios.cjs')({
+  root, url, openProfile, waitText, waitPlayback, command, setExtension: value => { extension = value; }
+});
 
 main().catch(error => {
   console.error(error);

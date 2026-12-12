@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DalePlay</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+<script defer src="browser.js"></script>
+<header><h1><span>▶</span> DalePlay</h1><strong id="status" role="status">Elige un archivo para empezar</strong><button id="setup" hidden>Instalar extensión</button></header>
+<dialog id="installer" aria-labelledby="install-title">
+  <form method="dialog"><button aria-label="Cerrar" class="close">×</button></form>
+  <h2 id="install-title">DalePlay en el navegador</h2>
+  <p id="detected"></p>
+  <label>¿En qué navegador quieres usar DalePlay?<select id="browser"></select></label>
+  <p id="steps"></p>
+  <button id="prepare">Preparar extensión</button>
+  <div id="location" hidden>
+    <label>Ruta para seleccionar en el navegador<input readonly id="folder"></label>
+    <button id="copy-path">Copiar ruta</button>
+    <button id="open-browser">Abrir navegador</button>
+  </div>
+  <p role="status" id="progress"></p>
+</dialog>
+<main>
+  <video controls playsinline></video>
+  <section>
+    <label class="file">Abrir audio o video<input type="file" accept="video/*,audio/*" id="file"></label>
+    <p id="title">Cada participante abre su propia copia del mismo archivo.</p>
+    <label>Servidor<select id="server"><option value="wss://daleplay-ny15.onrender.com/room">Internet · Render</option><option value="ws://127.0.0.1:3190/room">Local · mismo equipo</option></select></label>
+    <div id="home">
+      <button id="create" disabled>Crear sala</button>
+      <label>Código de invitación<input id="code" maxlength="36" placeholder="Pega el código"></label>
+      <button id="join" disabled>Unirme</button>
+    </div>
+    <div hidden id="room">
+      <label>Código de sala<input readonly id="share"></label>
+      <button id="copy">Copiar código</button>
+      <button id="leave">Salir de la sala</button>
+    </div>
+    <p id="info">El archivo permanece en este equipo.</p>
+  </section>
+</main>
+</html>

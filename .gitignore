@@ -4,3 +4,5 @@
 # Notas privadas de sesión
 *.md
 /.private/
+/desktop/target/
+/desktop/gen/

@@ -18,3 +18,7 @@ label { display: block; margin-bottom: 7px; color: #d1c6e1; }
 .room-meta { justify-content: space-between; margin-bottom: 12px; }
 input { background: #16121f; color: #fff; padding: 0 10px; min-width: 0; width: 100%; }
 #status { color: #c7bed6; min-height: 40px; line-height: 1.45; margin: 12px 2px 0; }
+
+#access button, #invite { margin-bottom: 10px; overflow-wrap: anywhere; }
+#public { min-height: auto; width: auto; }
+#page { display: block; margin: 8px 0; overflow-wrap: anywhere; }

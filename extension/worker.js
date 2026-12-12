@@ -1,3 +1,4 @@
+if (typeof importScripts === 'function') importScripts('media.js');
 const demo = chrome.runtime.getManifest().homepage_url;
 const online = demo.startsWith('https://');
 const endpoint = new URL('/room', demo);
@@ -5,7 +6,7 @@ endpoint.protocol = online ? 'wss:' : 'ws:';
 const sessions = new Map();
 const pendingInvites = new Map();
 const retention = 24 * 60 * 60 * 1000;
-const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+const storageReady = chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' }) ?? Promise.resolve();
 
 async function savedRoom(media, code) {
   await storageReady;
@@ -29,7 +30,7 @@ async function savedRoom(media, code) {
 
 function remember(session, playback) {
   if (!session.key || !playback || !Number.isFinite(playback.position)) return;
-  const { media, key, code } = session;
+  const { wire: media, key, code } = session;
   const updated = Date.now();
   if (session.saved?.paused === playback.paused &&
       Math.abs(session.saved.position - playback.position) < 0.01 &&
@@ -47,25 +48,22 @@ function remember(session, playback) {
 const videoIdPattern = /^[A-Za-z0-9_-]{11}$/;
 const roomPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-function invitationLink(media, code) {
+function invitationLink(media, code, page) {
   if (!code) return null;
   const url = new URL(media);
   const params = new URLSearchParams({ daleplay: code });
   if (media !== demo) {
     const video = url.searchParams.get('v');
     if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/watch' ||
-        !videoIdPattern.test(video || '')) return null;
-    params.set('v', video);
+        !videoIdPattern.test(video || '')) {
+      if (!page || page !== media) return null;
+      params.set('page', page);
+    } else params.set('v', video);
   }
   return demo + '#' + params;
 }
 
-function mediaIdentity(rawUrl) {
-  const url = new URL(rawUrl);
-  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Abre una página con un reproductor web.');
-  const videoId = url.hostname === 'www.youtube.com' && url.searchParams.get('v');
-  return url.origin + url.pathname + (videoId ? '?v=' + encodeURIComponent(videoId) : '');
-}
+const mediaIdentity = canonical;
 
 function stop(tabId) {
   const session = sessions.get(tabId);
@@ -79,11 +77,30 @@ function stop(tabId) {
   clearInterval(session.heartbeat);
   clearTimeout(session.recoveryTimeout);
   session.socket?.close();
-  chrome.tabs.sendMessage(tabId, { type: 'set_role', role: null }).catch(() => {});
+  toPlayer(session, { type: 'set_role', role: null }).catch(() => {});
 }
 
 function send(session, data) {
   if (session.socket?.readyState === WebSocket.OPEN) session.socket.send(JSON.stringify(data));
+}
+
+async function reattach(session) {
+  if (session.rebinding || session.recovery || !session.connected) return;
+  const { tabId } = session;
+  session.rebinding = true;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (sessions.get(tabId) !== session || mediaIdentitySafe(tab.url) !== session.media) return;
+    const selected = await selectPlayer(tabId);
+    if (selected.error || sessions.get(tabId) !== session || session.recovery) return;
+    Object.assign(session, { documentId: selected.documentId, frameId: selected.frameId });
+    const result = await toPlayer(session, { type: 'set_role', role: session.role });
+    if (!result?.playback) return;
+    session.playerMissing = false;
+    if (session.role === 'host') send(session, { type: 'playback', playback: result.playback });
+  } finally {
+    session.rebinding = false;
+  }
 }
 
 function connect(session) {
@@ -94,7 +111,7 @@ function connect(session) {
   socket.onopen = async () => {
     const playback = session.resumePlayback ?? (session.role === 'host'
       ? (session.recovery ? { position: session.recovery.position, paused: true } :
-        (await chrome.tabs.sendMessage(tabId, { type: 'read_player' }).catch(() => null))?.playback)
+        (await toPlayer(session, { type: 'read_player' }).catch(() => null))?.playback)
       : undefined);
     if (sessions.get(tabId) !== session || session.socket !== socket) return;
     if (session.role === 'host' && !playback) {
@@ -103,13 +120,26 @@ function connect(session) {
       return;
     }
     const type = session.role === 'guest' ? 'join' : session.key ? 'resume' : 'create';
-    send(session, { type, code: session.code, media: session.media, key: session.key, playback });
-    session.heartbeat = setInterval(() => send(session, { type: 'ping' }), 15000);
+    send(session, { type, code: session.code, media: session.wire, key: session.key, playback });
+    session.lastSeen = Date.now();
+    function probe() {
+      if (Date.now() - session.lastSeen > 35000) return socket.close();
+      session.probeAt = performance.now();
+      session.nonce = crypto.getRandomValues(new Uint32Array(1))[0];
+      send(session, { type: 'probe', nonce: session.nonce });
+    }
+    probe();
+    session.heartbeat = setInterval(probe, 15000);
   };
 
   socket.onmessage = async ({ data }) => {
     if (sessions.get(tabId) !== session || session.socket !== socket) return;
+    session.lastSeen = Date.now();
     const message = JSON.parse(data);
+    if (message.type === 'pong' && message.nonce === session.nonce) {
+      session.rtt = Math.round(performance.now() - session.probeAt);
+      return;
+    }
     if (message.type === 'error') {
       if (message.message === 'No se encontró la sala.' && session.role === 'guest' &&
           session.attempts < 20) {
@@ -136,11 +166,15 @@ function connect(session) {
       if (session.recovery) return;
       if (session.role === 'host') remember(session, message.playback);
       if (session.role === 'guest') {
-        const result = await chrome.tabs.sendMessage(tabId, {
-          type: 'apply_playback', playback: message.playback
+        const playback = { ...message.playback };
+        if (!playback.paused && session.rtt < 1000) playback.position += session.rtt / 2000;
+        const result = await toPlayer(session, {
+          type: 'apply_playback', playback
         }).catch(() => null);
+        session.ad = Boolean(result?.ad);
         session.blocked = Boolean(result?.blocked);
         session.playerMissing = !result;
+        if (!result) reattach(session).catch(() => {});
       }
     }
   };
@@ -169,6 +203,7 @@ async function recoverSeek(session, position, paused) {
   const recovery = { position, paused, url: url.href };
   session.recovery = recovery;
   session.lastRecovery = Date.now();
+  session.recoveries = (session.recoveries || 0) + 1;
   session.recoveryTimeout = setTimeout(() => {
     if (session.recovery === recovery) {
       delete session.recovery;
@@ -189,14 +224,14 @@ async function restoreSeek(session) {
   if (recovery.restoring) return;
   recovery.restoring = true;
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['player.js'] });
     while (sessions.get(tabId) === session && session.recovery === recovery) {
-      const selected = await chrome.tabs.sendMessage(tabId, { type: 'select_player' });
+      const selected = await selectPlayer(tabId);
       if (!selected?.error) {
-        const restored = await chrome.tabs.sendMessage(tabId, { type: 'restore_seek',
+        Object.assign(session, { documentId: selected.documentId, frameId: selected.frameId });
+        const restored = await toPlayer(session, { type: 'restore_seek',
           position: recovery.position, paused: recovery.paused });
         if (restored?.ready) {
-          const result = await chrome.tabs.sendMessage(tabId, { type: 'set_role', role: session.role });
+          const result = await toPlayer(session, { type: 'set_role', role: session.role });
           if (sessions.get(tabId) !== session || session.recovery !== recovery) return;
           if (session.role === 'host') send(session, { type: 'playback', playback: result.playback });
           clearTimeout(session.recoveryTimeout);
@@ -216,34 +251,38 @@ async function start(tabId, role, code, invite) {
   if (sessions.has(tabId)) throw new Error('Ya hay una sala abierta en esta pestaña.');
   const tab = await chrome.tabs.get(tabId);
   const media = mediaIdentity(tab.url);
-  if (online && media !== demo) {
-    const video = new URL(media);
-    if (video.origin !== 'https://www.youtube.com' || video.pathname !== '/watch' ||
-        !videoIdPattern.test(video.searchParams.get('v') || '')) {
-      throw new Error('Abre la demo del servidor o un video de www.youtube.com/watch.');
-    }
-  }
-  const saved = role === 'resume' || invite ? await savedRoom(media, code) : null;
+  if (invite && media !== invite.media) throw new Error('Cambió el destino.');
+  const wire = await wireIdentity(media);
+  const saved = role === 'resume' || invite ? await savedRoom(wire, code) : null;
   if (role === 'resume' && !saved) throw new Error('La sala guardada ya no está disponible.');
   if (saved) {
     role = 'host';
     code = saved.code;
   }
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['player.js'] });
-  let selected = await chrome.tabs.sendMessage(tabId, { type: 'select_player' });
-  for (let attempt = 0; invite && selected.error && attempt < 40; attempt++) {
+  const session = { tabId, media, wire, page: publicPage(tab.url), role, code, attempts: 0, participants: 0 };
+  for (let attempt = 0; ; attempt++) {
+    if (invite && pendingInvites.get(tabId) !== invite) return;
+    const current = await chrome.tabs.get(tabId);
+    if (mediaIdentitySafe(current.url) !== media) throw new Error('Cambió el contenido.');
+    const selected = await selectPlayer(tabId).catch(error => {
+      if (!invite) throw error;
+      return { error: 'El documento cambió durante la invitación.' };
+    });
+    if (!selected.error) {
+      Object.assign(session, { documentId: selected.documentId, frameId: selected.frameId });
+      if (saved) break;
+      // El documento puede cambiar entre la inyección y la asignación del rol.
+      const assigned = await toPlayer(session, { type: 'set_role', role }).catch(() => null);
+      if (assigned?.playback) break;
+    }
+    if (!invite || attempt >= 40) throw new Error(selected.error || 'Vuelve a abrir la invitación.');
     await new Promise(resolve => setTimeout(resolve, 250));
-    if (pendingInvites.get(tabId) !== invite) return;
-    selected = await chrome.tabs.sendMessage(tabId, { type: 'select_player' });
   }
-  if (selected.error) throw new Error(selected.error);
-  if (invite && pendingInvites.get(tabId) !== invite) return;
-  const session = { tabId, media, role, code, attempts: 0, participants: 0 };
   if (saved) {
     session.key = saved.key;
     session.resumePlayback = { position: saved.playback.position, paused: true };
     for (let attempt = 0; ; attempt++) {
-      const restored = await chrome.tabs.sendMessage(tabId, {
+      const restored = await toPlayer(session, {
         type: 'restore_seek', ...session.resumePlayback
       });
       if (restored?.ready) break;
@@ -251,8 +290,12 @@ async function start(tabId, role, code, invite) {
       await new Promise(resolve => setTimeout(resolve, 250));
       if (invite && pendingInvites.get(tabId) !== invite) return;
     }
+    await toPlayer(session, { type: 'set_role', role });
   }
-  await chrome.tabs.sendMessage(tabId, { type: 'set_role', role });
+  if (invite && pendingInvites.get(tabId) !== invite) {
+    await toPlayer(session, { type: 'set_role', role: null }).catch(() => {});
+    return;
+  }
   sessions.set(tabId, session);
   connect(session);
 }
@@ -280,9 +323,18 @@ async function openInvitation(tabId, rawUrl) {
   const code = params.get('daleplay');
   const video = params.get('v');
   if (!roomPattern.test(code || '') || (video !== null && !videoIdPattern.test(video))) return;
-  const invite = { code, media: video ? 'https://www.youtube.com/watch?v=' + video : demo };
+  const page = params.get('page');
+  if (page !== null) {
+    if (video !== null || !page || publicPage(page) !== page || page === demo) return;
+    const origin = new URL(page).origin + '/*';
+    if (!await chrome.permissions.contains({ origins: [origin] })) return { origin };
+  }
+  const invite = { code, media: page || (video ? 'https://www.youtube.com/watch?v=' + video : demo) };
   pendingInvites.set(tabId, invite);
-  if (!video) return joinInvitation(tabId, invite);
+  if (!video && !page) {
+    await joinInvitation(tabId, invite);
+    return { accepted: Boolean(sessions.get(tabId)?.socket) };
+  }
   try {
     await chrome.tabs.update(tabId, { url: invite.media });
   } catch {
@@ -300,13 +352,14 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     return;
   }
   if (message.type === 'invitation' && sender.frameId === 0 && sender.tab &&
-      sender.origin === new URL(demo).origin) {
-    openInvitation(sender.tab.id, message.url).then(() => respond({}), () => respond({}));
+      (sender.origin ?? new URL(sender.url).origin) === new URL(demo).origin) {
+    openInvitation(sender.tab.id, message.url).then(result => respond(result || {}), () => respond({}));
     return true;
   }
   if (message.type === 'playback' && sender.tab) {
     const session = sessions.get(sender.tab.id);
-    if (session?.role === 'host' && session.connected && !session.recovery) {
+    if (session?.role === 'host' && sender.frameId === session.frameId &&
+        (!session.documentId || sender.documentId === session.documentId) && session.connected && !session.recovery) {
       send(session, { type: 'playback', playback: message.playback });
     }
     return;
@@ -314,8 +367,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.url !== chrome.runtime.getURL('popup.html')) return;
   const tabId = message.tabId;
   const session = sessions.get(tabId);
+  if (message.type === 'permit_invite') {
+    chrome.tabs.get(tabId).then(tab => openInvitation(tabId, tab.url))
+      .then(result => respond(result || {}), () => respond({}));
+    return true;
+  }
   if (message.type === 'can_resume') {
-    chrome.tabs.get(tabId).then(tab => savedRoom(mediaIdentity(tab.url)))
+    chrome.tabs.get(tabId).then(async tab => savedRoom(await wireIdentity(mediaIdentity(tab.url))))
       .then(room => respond(Boolean(room))).catch(() => respond(false));
     return true;
   }
@@ -324,8 +382,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     else {
       const { role, code, participants, connected, hostOnline, blocked, playerMissing, error } = session;
       respond({ role, code, participants, connected, hostOnline, blocked, playerMissing, error,
-        saveFailed: session.saveFailed,
-        invitation: invitationLink(session.media, code) });
+        ad: session.ad, rtt: session.rtt, saveFailed: session.saveFailed,
+        page: session.media !== demo && !invitationLink(session.media, code) ? session.page : null,
+        invitation: invitationLink(session.media, code, session.page) });
     }
   }
   if (message.type === 'leave') {
@@ -362,7 +421,12 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.status === 'complete' && tab.url === session.recovery.url) restoreSeek(session);
     return;
   }
-  if (change.status === 'loading' && !change.url) stop(tabId);
+  if (change.status === 'complete' && !session.error) {
+    if (mediaIdentitySafe(tab.url) !== session.media) return stop(tabId);
+    toPlayer(session, { type: 'read_player' }).then(result => {
+      if (!result) return reattach(session);
+    }, () => reattach(session)).catch(() => {});
+  }
   if (!change.url) return;
   try {
     if (mediaIdentity(change.url) !== session.media) stop(tabId);

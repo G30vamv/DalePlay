@@ -110,11 +110,17 @@ enum Request {
         playback: Playback,
     },
     Ping,
+    Probe {
+        nonce: u32,
+    },
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Reply {
+    Pong {
+        nonce: u32,
+    },
     Joined {
         code: Uuid,
         key: Option<Uuid>,
@@ -165,7 +171,9 @@ async fn upgrade(
     let origin = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok());
-    if origin.is_some_and(|value| !value.starts_with("chrome-extension://")) {
+    if origin.is_some_and(|value| {
+        !value.starts_with("chrome-extension://") && !value.starts_with("moz-extension://")
+    }) {
         return axum::http::StatusCode::FORBIDDEN.into_response();
     }
     ws.max_message_size(4096)
@@ -220,7 +228,12 @@ async fn admit(
             if &room.media != media {
                 return Err("Abre el mismo video que el anfitrión.");
             }
-            if room.state.borrow().participants >= 32 {
+            let state = *room.state.borrow();
+            if state.participants >= 32
+                || (!state.host_online
+                    && state.participants == 31
+                    && matches!(request, Request::Join { .. }))
+            {
                 return Err("La sala está llena.");
             }
             let key = match request {
@@ -254,7 +267,15 @@ fn create_room(
     key: Uuid,
 ) -> Result<(Uuid, Option<Uuid>, watch::Receiver<RoomState>), &'static str> {
     if rooms.len() >= 500 {
-        return Err("El servidor alcanzó su límite de salas.");
+        let oldest = rooms
+            .iter()
+            .filter_map(|(code, room)| room.empty_since.map(|time| (*code, time)))
+            .min_by_key(|(_, time)| *time);
+        if let Some((code, _)) = oldest {
+            rooms.remove(&code);
+        } else {
+            return Err("El servidor alcanzó su límite de salas.");
+        }
     }
     let code = room_code(key, &media);
     let (state, receiver) = watch::channel(RoomState {
@@ -299,7 +320,10 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                 message = socket.recv() => match message {
                     Some(Ok(Message::Text(text))) => {
                         last_seen = Instant::now();
-                        if let Ok(Request::Playback { playback }) = serde_json::from_str(&text)
+                        let request = serde_json::from_str(&text);
+                        if let Ok(Request::Probe { nonce }) = request {
+                            if !send(&mut socket, Reply::Pong { nonce }).await { break; }
+                        } else if let Ok(Request::Playback { playback }) = request
                             && key.is_some() && valid(playback)
                             && let Some(room) = rooms.lock().await.get(&code)
                         {
@@ -376,4 +400,83 @@ async fn demo_audio() -> impl IntoResponse {
         });
     }
     ([(header::CONTENT_TYPE, "audio/wav")], wave)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn returning_host_has_a_reserved_seat() {
+        let rooms = Rooms::default();
+        let playback = Playback {
+            position: 12.0,
+            paused: true,
+        };
+        let media = String::from("sample");
+        let (code, key, _) = admit(
+            &rooms,
+            Request::Create {
+                media: media.clone(),
+                playback,
+            },
+        )
+        .await
+        .unwrap();
+        {
+            let guard = rooms.lock().await;
+            guard[&code].state.send_modify(|state| {
+                state.participants = 31;
+                state.host_online = false;
+            });
+        }
+        assert!(matches!(
+            admit(
+                &rooms,
+                Request::Join {
+                    code,
+                    media: media.clone()
+                }
+            )
+            .await,
+            Err("La sala está llena.")
+        ));
+        let (_, _, state) = admit(
+            &rooms,
+            Request::Resume {
+                code,
+                key: key.unwrap(),
+                media,
+                playback,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(state.borrow().host_online);
+        assert_eq!(state.borrow().participants, 32);
+    }
+
+    #[test]
+    fn retention_and_capacity() {
+        let mut rooms = HashMap::new();
+        let paused = Playback {
+            position: 37.0,
+            paused: true,
+        };
+        for _ in 0..500 {
+            let _ = create_room(&mut rooms, "test".into(), paused, Uuid::new_v4()).unwrap();
+        }
+        assert!(create_room(&mut rooms, "test".into(), paused, Uuid::new_v4()).is_err());
+        let first = *rooms.keys().next().unwrap();
+        rooms.get_mut(&first).unwrap().empty_since = Some(Instant::now());
+        let (new, _, _) = create_room(&mut rooms, "test".into(), paused, Uuid::new_v4()).unwrap();
+        assert!(!rooms.contains_key(&first));
+        rooms.get_mut(&new).unwrap().empty_since = Some(Instant::now() - RETENTION);
+        prune(&mut rooms);
+        assert_eq!(rooms.len(), 499);
+        assert!(!rooms.contains_key(&new));
+        let mut timeline = Timeline::new(paused);
+        timeline.updated_at -= Duration::from_secs(901);
+        assert_eq!(timeline.snapshot().position, 37.0);
+    }
 }

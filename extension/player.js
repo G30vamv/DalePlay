@@ -7,8 +7,39 @@
   let seekTimer;
   let lastGuestState = null;
 
+  let lastContent = null;
+  let inAd = false;
+  let monitor;
+  const advertising = () => location.hostname === 'www.youtube.com' &&
+    Boolean(document.querySelector('#movie_player.ad-showing, #movie_player.ad-interrupting'));
+
+  function score(el) {
+    const { width, height } = el.getBoundingClientRect();
+    return (!el.paused ? 1e9 : 0) + (!el.muted ? 1e7 : 0) + Math.min(width * height, 1e6);
+  }
+
+  function choose() {
+    return [...document.querySelectorAll('video, audio')]
+      .filter(el => (el.currentSrc || el.src || el.srcObject) && !el.ended)
+      .sort((a, b) => score(b) - score(a))[0];
+  }
+
+  function checkPlayer() {
+    if (!role) return;
+    const changed = !player?.isConnected;
+    if (changed) {
+      player = choose();
+      lastGuestState = null;
+      clearTimeout(seekTimer);
+    }
+    if (changed || inAd !== advertising()) {
+      inAd = advertising();
+      if (role === 'host') publish({ target: player });
+    }
+  }
+
   function watchSeek(event) {
-    if (event.target !== player || !role || location.hostname !== 'www.youtube.com') return;
+    if (event.target !== player || !role || advertising() || location.hostname !== 'www.youtube.com') return;
     clearTimeout(seekTimer);
     if (event.type !== 'seeking') return;
     seekTimer = setTimeout(() => {
@@ -24,7 +55,8 @@
   document.addEventListener('seeked', watchSeek, true);
 
   function read() {
-    return { position: player.currentTime, paused: player.paused || player.ended || player.seeking || player.readyState < HTMLMediaElement.HAVE_FUTURE_DATA };
+    if (!player || advertising()) return { position: lastContent?.position ?? 0, paused: true };
+    return lastContent = { position: player.currentTime, paused: player.paused || player.ended || player.seeking || player.readyState < HTMLMediaElement.HAVE_FUTURE_DATA };
   }
 
   function publish(event) {
@@ -39,18 +71,22 @@
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message.type === 'select_player') {
-      const candidates = [...document.querySelectorAll('video, audio')]
-        .filter(element => (element.currentSrc || element.srcObject) && !element.ended);
-      player = candidates.find(element => !element.paused)
-        ?? candidates.find(element => element.matches('video') && element.getBoundingClientRect().width > 0)
-        ?? candidates[0];
+      clearInterval(monitor);
+      player = choose();
+      lastContent = null;
       role = null;
-      respond(player ? { playback: read() } : { error: 'No se encontró un reproductor en esta pestaña.' });
+      respond(player ? { playback: read(), score: score(player) } : { error: 'No se encontró un reproductor en esta pestaña.' });
     }
     if (message.type === 'set_role') {
       clearTimeout(seekTimer);
       lastGuestState = null;
       role = message.role;
+      clearInterval(monitor);
+      inAd = advertising();
+      if (role) monitor = setInterval(() => {
+        checkPlayer();
+        if (role === 'host' && player && !inAd) read();
+      }, 500);
       respond(player && { playback: read() });
     }
     if (message.type === 'restore_seek' && player?.isConnected) {
@@ -69,6 +105,11 @@
       respond(player?.isConnected ? { playback: read() } : null);
     }
     if (message.type === 'apply_playback' && role === 'guest' && player?.isConnected) {
+      if (advertising()) {
+        lastGuestState = null;
+        respond({ ad: true });
+        return;
+      }
       const { position, paused } = message.playback;
       const target = Math.min(position, Number.isFinite(player.duration) ? player.duration : position);
       try {
@@ -79,7 +120,7 @@
         // Un estado periódico puede avanzar mientras el navegador sigue cargando el salto.
         const expected = previous && previous.position +
           (previous.paused ? 0 : (now - previous.time) / 1000);
-        const sameSeek = player.seeking && previous && !paused &&
+        const sameSeek = player.seeking && previous && previous.paused === paused &&
           Math.abs(position - expected) < 0.55;
         if (!sameSeek && drift > (paused ? 0.12 : 0.55)) {
           player.currentTime = target;
