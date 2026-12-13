@@ -20,16 +20,21 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
     await host.popup.click('#create');
     await waitText(host.popup, '#status', 'Sala conectada');
     if (await host.popup.isVisible('#public')) await host.popup.check('#public');
+    await host.popup.evaluate(() => { navigator.clipboard.text = ''; });
     await host.popup.click('#invite');
+    await host.popup.waitForFunction(() => navigator.clipboard.text.startsWith('http'));
     const link = await host.popup.evaluate(() => navigator.clipboard.text);
-    if (page) assert.equal(new URLSearchParams(new URL(link).hash.slice(1)).get('page'), page);
+    if (page && !process.env.DALEPLAY_ONLINE) {
+      assert.match(new URL(link).hash, /^#s=[\w-]{22}$/);
+      assert.equal(await host.worker.evaluate(token => resolveInvite(token).then(i => i.page), link.split('#s=')[1]), page);
+    }
     await guest.demo.goto(link, { waitUntil: 'commit' });
     await waitText(host.popup, '#count', '2 en la sala');
   }
 
   let desktopPeers;
   async function generic(directory) {
-    const pair = await profiles(directory, ['https://show.test/*', 'https://frame.test/*', 'https://play.hbomax.com/*']);
+    const pair = await profiles(directory, ['https://show.test/*', 'https://frame.test/*', 'https://play.hbomax.com/*', 'https://www.disneyplus.com/*']);
     desktopPeers = pair;
     const [host, guest] = pair;
     const page = 'https://show.test/watch?episode=3';
@@ -66,7 +71,7 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
         publicPage('https://user:pass@show.test/'), [...sessions.values()][0].wire,
         await wireIdentity(canonical(secret)), [...sessions.values()][0].rtt];
     }, page);
-    assert.deepEqual(result.slice(0,4), [null,page,null,null]);
+    assert.deepEqual(result.slice(0,4), [page,page,null,null]);
     assert.match(result[4], /^sha256:[a-f0-9]{64}$/);
     assert.equal(result[4], result[5]);
     assert.ok(result[6] >= 0);
@@ -88,6 +93,90 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
     assert.equal(await host.worker.evaluate(() => publicPage('https://play.hbomax.com/account/' + 'a'.repeat(36))), null);
     console.log('PASS — ruta de HBO Max simulada, enlace sin parámetros privados y control del invitado.');
     console.log('PASS — permisos preconcedidos, enlace, iframe, dos pistas, reemplazo, privacidad, RTT y navegación.');
+    for (const peer of pair) await peer.popup.click('#leave');
+    await sharedPlayback(directory, pair, wav);
+  }
+
+  async function sharedPlayback(directory, pair, wav) {
+    const [host, guest] = pair;
+    const other = await openProfile(path.join(directory, 'third'));
+    const peers = [...pair, other];
+    const page = 'https://www.disneyplus.com/es-419/play/11111111-1111-4111-8111-111111111111';
+    for (const peer of peers) {
+      await peer.demo.route('https://www.disneyplus.com/**', route => route.fulfill({
+        contentType: 'text/html', body: '<audio controls src="data:audio/wav;base64,' + wav.toString('base64') +
+          '"></audio><script>const audio = document.querySelector("audio"); window.seeks = 0;' +
+          'audio.onseeking = () => { window.seeks++; audio.pause(); };</script>'
+      }));
+    }
+    await host.demo.goto(page + '?contextId=' + 'a'.repeat(4000) + '&token=private#profile');
+    await host.demo.waitForFunction(() => document.querySelector('audio').readyState >= 3);
+    await invite(host, guest, page);
+    const link = await host.popup.evaluate(() => navigator.clipboard.text);
+    await other.demo.goto(link, { waitUntil: 'commit' });
+    for (const peer of peers) {
+      await waitText(peer.popup, '#count', '3 en la sala');
+      await waitText(peer.popup, '#control', 'Reproducir para todos');
+      await peer.demo.click('body', { position: { x: 5, y: 1 } });
+    }
+    const all = state => Promise.all(peers.map(peer => waitPlayback(peer.demo, state)));
+    await host.popup.click('#control');
+    await all({ paused: false });
+    for (const [peer, position] of [[guest, 42], [other, 13], [host, 25]]) {
+      await command(peer.demo, { position });
+      await all({ position, paused: false, tolerance: 2 });
+      await sleep(650);
+      await all({ paused: false });
+    }
+    await waitText(guest.popup, '#control', 'Pausar para todos');
+    await guest.popup.click('#control');
+    await all({ paused: true });
+    const snapshots = () => Promise.all(peers.map(peer => peer.demo.evaluate(() =>
+      [window.seeks, document.querySelector('audio').currentTime, document.querySelector('audio').paused])));
+    await sleep(400);
+    const paused = await snapshots();
+    await sleep(4300);
+    assert.deepEqual(await snapshots(), paused);
+    await waitText(other.popup, '#control', 'Reproducir para todos');
+    await other.popup.click('#control');
+    await all({ paused: false });
+    await sleep(2500);
+    (await snapshots()).forEach(([count, time, stopped], i) => {
+      assert.equal(stopped, false);
+      assert.equal(count, paused[i][0]);
+      assert.ok(time > paused[i][1] + 2);
+    });
+    for (const peer of peers) await peer.popup.click('#leave');
+    console.log('PASS — Disney+ simulado, tres perfiles, saltos con pausa automática y panel sin repeticiones.');
+    const long = 'https://www.disneyplus.com/catalog/' + 'una-pelicula-con-titulo-largo-'.repeat(32) + 'final' +
+      '/11111111-1111-4111-8111-111111111111';
+    await host.demo.goto(long + '?tracking=omit');
+    await host.demo.waitForFunction(() => document.querySelector('audio').readyState >= 3);
+    await invite(host, guest, long);
+    const token = await host.popup.evaluate(() => navigator.clipboard.text.split('#s=')[1]);
+    assert.equal(await host.worker.evaluate(async token => {
+      const invalid = (token[0] === 'a' ? 'b' : 'a') + token.slice(1);
+      return resolveInvite(invalid).then(() => false, () => true);
+    }, token), true);
+    for (const peer of pair) await peer.popup.click('#leave');
+    console.log('PASS — destino largo, enlace corto y rechazo de un enlace alterado.');
+    const privatePage = 'https://www.disneyplus.com/private/session?token=secret';
+    await host.demo.goto(privatePage);
+    await host.demo.waitForFunction(() => document.querySelector('audio').readyState >= 3);
+    await host.popup.click('#create');
+    await waitText(host.popup, '#status', 'Sala conectada');
+    await host.popup.click('#invite');
+    const manual = await host.popup.evaluate(() => navigator.clipboard.text);
+    assert.match(manual.slice(url.length), /^#m=[\w-]{22}$/);
+    await guest.demo.goto(manual);
+    await guest.demo.getByText('Abre el mismo video', { exact: false }).waitFor();
+    await guest.demo.goto(privatePage);
+    await guest.popup.reload();
+    await guest.popup.waitForFunction(() => document.querySelector('#code').value.length === 36);
+    await guest.popup.getByRole('button', { name: 'Unirme' }).click();
+    await waitText(host.popup, '#count', '2 en la sala');
+    for (const peer of pair) await peer.popup.click('#leave');
+    console.log('PASS — enlace de sala sin dirección privada e ingreso desde la pestaña elegida.');
   }
 
   async function desktop() {
@@ -217,5 +306,62 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
       }
     }
   }
-  return { generic, desktop, external };
+  async function embedded(directory, target) {
+    const [host, guest] = await profiles(directory, ['https://*/*']);
+    for (const peer of [host, guest]) {
+      peer.demo.context().on('page', page => page.close().catch(() => {}));
+    }
+    async function load(peer) {
+      await peer.demo.waitForSelector('#player-iframe', { timeout: 20000 });
+      const wrapper = peer.demo.frameLocator('#player-iframe');
+      await wrapper.locator('#tutorialSkip').click({ timeout: 4000 }).catch(() => {});
+      await wrapper.locator('.play-button-overlay').click({ timeout: 6000 });
+      const video = wrapper.frameLocator('#iframePlayer').locator('video');
+      await video.waitFor({ timeout: 15000 });
+      await video.evaluate(v => { if (v.readyState === 0) return new Promise(ok => v.onloadedmetadata = () => ok()); },
+        null, { timeout: 12000 });
+      return video;
+    }
+    await host.demo.goto(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    const a = await load(host);
+    await host.popup.click('#create');
+    await waitText(host.popup, '#status', 'Sala conectada');
+    await host.popup.check('#public');
+    await host.popup.click('#invite');
+    await host.popup.waitForFunction(() => navigator.clipboard.text.includes('#s='));
+    const link = await host.popup.evaluate(() => navigator.clipboard.text);
+    await guest.demo.goto(link, { waitUntil: 'commit' });
+    await guest.demo.waitForURL(target, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    const b = await load(guest);
+    await waitText(host.popup, '#count', '2 en la sala');
+    const stats = async () => Promise.all([a,b].map(v => v.evaluate(el => [el.duration, el.currentTime, el.paused])));
+    console.log('Sala', await stats());
+    for (const [video, position] of [[a, 37], [b, 12]]) {
+      await video.evaluate((el, pos) => { el.pause(); el.currentTime = pos; }, position);
+      for (let i = 0; i < 40; i++) {
+        if ((await stats()).every(([d,t,paused]) => d > 120 && paused && Math.abs(t - position) < .5)) break;
+        await sleep(250);
+      }
+      const result = await stats();
+      console.log('Salto', position, result);
+      assert.ok(result.every(([d,t,paused]) => d > 120 && paused && Math.abs(t - position) < .5));
+    }
+    await waitText(host.popup, '#control', 'Reproducir para todos');
+    await host.popup.click('#control');
+    for (let i = 0; i < 32; i++) {
+      if ((await stats()).every(([, t, paused]) => !paused && t > 13)) break;
+      await sleep(250);
+    }
+    const playing = await stats();
+    console.log('Reproducción', playing);
+    assert.ok(playing.every(([, t, paused]) => !paused && t > 13));
+    await waitText(guest.popup, '#control', 'Pausar para todos');
+    await guest.popup.click('#control');
+    await sleep(2600);
+    const stopped = await stats();
+    console.log('Pausa', stopped);
+    assert.ok(stopped.every(([, , paused]) => paused));
+    assert.ok(Math.abs(stopped[0][1] - stopped[1][1]) < .3);
+  }
+  return { generic, desktop, external, embedded };
 };

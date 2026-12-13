@@ -1,0 +1,77 @@
+DalePlay y DalePlay Connector · Política de privacidad
+13 de diciembre de 2026 · versión 0.3.0
+
+DalePlay sincroniza controles entre personas que reproducen el mismo
+contenido. No requiere una cuenta de DalePlay ni recibe el audio, el video,
+las contraseñas o las cookies de tus servicios. Cada persona necesita
+su propio acceso. El código del proyecto no incorpora publicidad,
+telemetría de uso ni venta de datos.
+
+En el navegador
+El panel consulta la pestaña elegida y los orígenes de sus marcos para
+mostrar permisos disponibles. Al conectar, busca un reproductor autorizado,
+observa su estado y distingue acciones locales de instrucciones de la sala.
+Utiliza eventos de interacción para cancelar una reanudación automática.
+No transmite las teclas pulsadas ni las coordenadas del puntero.
+Puedes denegar acceso, concederlo por origen o permitir todos los sitios.
+Puedes retirarlo en el administrador de extensiones del navegador.
+
+En el equipo
+Native Messaging comunica la extensión con la app a través de un auxiliar
+local. La app recibe el identificador de contenido, una dirección filtrada
+cuando es posible, el código de invitación si lo hay, la duración, posición,
+estado de reproducción y contadores de cambios. El panel conserva en memoria
+de sesión la invitación pendiente por pestaña. Deja de usarla a los diez
+minutos y la elimina al conectar, cerrar la pestaña o terminar la sesión.
+La instalación puede leer nombres de perfiles locales para mostrar el
+selector. No se envían esos nombres al servidor.
+
+La app guarda en el perfil local los datos de la última sala creada
+por el anfitrión, incluidos servidor, identificador, código, clave y
+preferencia de control. La recuperación caduca a las 24 horas de la última
+renovación. La app elimina la entrada caducada al comprobarla. Puedes
+usar «Olvidar sala» al elegir el mismo contenido y servidor o borrar
+los datos locales de DalePlay. Protege el acceso al perfil del equipo.
+
+Cambios de episodio
+La identidad de una sala de navegador se vincula a una huella del origen
+de la pestaña principal. La extensión puede volver a buscar un reproductor
+en esa pestaña mientras siga conectada. Al cambiar el video se transmite
+a la sala su identificador y, cuando existe, una dirección pública filtrada.
+Los participantes autorizados pueden hacer que las pestañas conectadas
+abran otro video del mismo origen. Activa el control exclusivo si solo
+el anfitrión debe elegir el contenido. Desconecta la pestaña para dejar
+de seguir cambios. Los mensajes de episodio se cifran con una clave
+derivada del código de sala, que también conoce el servidor. No ofrecen
+confidencialidad frente al propio servidor.
+
+En la red
+En modo Internet se usa WSS con daleplay-ny15.onrender.com, alojado en
+Render. En modo local se usa el servidor del mismo equipo. La consulta de
+una invitación desde el panel usa el servidor público. El servidor recibe
+el identificador de sala, el identificador del contenido y las acciones
+de reproducción. El anfitrión recibe una clave para reconectar. La demo y
+los videos de YouTube pueden identificarse por su URL normalizada. Para
+otros sitios se utiliza SHA-256 de la dirección normalizada. Para archivos
+locales se calcula una huella del tamaño y muestras del principio y final.
+Las huellas pueden permitir reconocer un contenido conocido.
+
+El servidor comunica a los participantes el número de conexiones, estado
+del anfitrión, permisos y reproducción compartida. El enlace corto guarda
+en el servidor un destino cifrado con AES-GCM. La clave de lectura va en
+el fragmento del enlace. Quien tenga el enlace puede consultar el destino
+y obtener el código. Revisa la dirección y comparte las invitaciones solo
+con tus invitados. Los enlaces pueden permanecer en el portapapeles,
+historial del navegador y canales donde decidas compartirlos.
+
+El servidor de DalePlay conserva el estado en memoria. Las salas vacías
+se purgan al cumplirse 24 horas, con comprobaciones periódicas, y pueden
+desaparecer antes por reinicio o capacidad. Una clave válida conservada
+por el anfitrión permite volver a crear el mismo código. El alojamiento
+puede procesar direcciones IP y registros técnicos según sus propias
+políticas en https://render.com/privacy. Los sitios multimedia y las
+tiendas tienen sus propias prácticas.
+
+Contacto para consultas generales
+https://github.com/G30vamv/DalePlay/issues
+No publiques códigos, enlaces de sala, claves ni datos personales.

@@ -8,6 +8,9 @@ permissions:
 
 jobs:
   sincronizacion:
+    env:
+      DALEPLAY_STORE_CHROME: ${{ vars.DALEPLAY_CHROME_ID }}
+      DALEPLAY_STORE_EDGE: ${{ vars.DALEPLAY_EDGE_ID }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
@@ -42,15 +45,32 @@ jobs:
       - name: Dependencias de Tauri en Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Preparar identificadores de tienda y rutas de distribución
+        shell: bash
+        run: |
+          for channel in CHROME EDGE; do
+            variable=DALEPLAY_STORE_$channel
+            value=${!variable}
+            if [[ -n "$value" ]]; then
+              [[ "$value" =~ ^[a-p]{32}$ ]] || exit 1
+              echo "DALEPLAY_${channel}_ID=$value" >> "$GITHUB_ENV"
+            fi
+          done
+          echo "CARGO_ENCODED_RUSTFLAGS=--remap-path-prefix=${USERPROFILE:-$HOME}=/build" >> "$GITHUB_ENV"
       - name: Verificar los paquetes integrados
         run: cargo test --locked --release --manifest-path desktop/Cargo.toml
       - name: Compilar el cliente de escritorio
         run: cargo build --locked --release --manifest-path desktop/Cargo.toml
+      - name: Verificar los ZIP de distribución
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/package.ps1 -WithWindows
       - name: Preparar los binarios
         shell: bash
         run: |
           mkdir -p target/portable
           if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cp target/packages-*/*.zip target/packages-*/SHA256SUMS.txt target/portable/
             cp desktop/target/release/daleplay-desktop.exe target/portable/DalePlay.exe
             if [[ -f desktop/target/release/WebView2Loader.dll ]]; then
               cp desktop/target/release/WebView2Loader.dll target/portable/

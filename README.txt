@@ -20,39 +20,67 @@ incluidos esos que casi nadie conoce.
 ¿Hay alguna página que usas para ver videos con tus amigos?
 Cuéntame cuál es en la sección Issues de GitHub. ¡Me gustaría probarla!
 
-DalePlay 0.2.1
+DalePlay 0.3.0 · candidata de escritorio
 
-Descargas en https://github.com/G30vamv/DalePlay/releases/latest
+Esta versión reemplaza a la extensión independiente 0.2.1. Todos los
+participantes necesitan la aplicación nueva. Para sincronizar una pestaña
+también necesitan DalePlay Connector. Desactiva la extensión anterior,
+cierra sus salas y crea una nueva. No se importan las claves antiguas.
 
-Para ver una página juntos, cada persona necesita la extensión. En la
-app elige «Instalar extensión» y selecciona el navegador y el perfil.
-En Windows, la instalación automática para Brave y navegadores Chromium
-compatibles abre el administrador del perfil elegido. Si das permiso,
-activa el modo de desarrollador y lo deja encendido para que funcione
-la extensión sin empaquetar. Guarda tus pestañas si tienes que reiniciar.
-Si tu navegador no ofrece instalación automática, usa el método manual.
+Descargas y código
+https://github.com/G30vamv/DalePlay/releases
+https://github.com/G30vamv/DalePlay
 
-• Chrome, Edge, Brave, Chromium, Opera, Opera GX y Vivaldi. Abre el
-  administrador de extensiones, activa el modo de desarrollador y carga
-  la carpeta sin comprimir. Conserva la carpeta y el modo de desarrollador.
-• Firefox 128 o posterior, experimental. En about:debugging abre
-  «Este Firefox» y carga manifest.json como complemento temporal.
-  Repite al reiniciar. Autoriza el acceso al sitio si se solicita.
-• También puedes descomprimir el ZIP de tu navegador sin usar la app.
-  Safari y los navegadores móviles quedan fuera de esta versión.
+Primer uso en Windows x64
 
-Abre el mismo contenido, crea una sala y comparte el código.
-Al crear una sala o unirte puedes permitir todos los sitios una sola
-vez o autorizar cada sitio por separado. Todos pueden reproducir, pausar
-y cambiar la posición. Activa «Host control only» para reservar estos
-controles al anfitrión. En páginas compatibles, incluidas rutas de video
-de HBO Max, también puedes copiar el enlace de invitación.
-Para actualizar una extensión descomprimida, sustituye los archivos
-en la misma carpeta, recarga la extensión y actualiza el video en cada equipo.
-Verifica la dirección antes de compartirla. Cada participante necesita
-acceso propio al contenido. Los anuncios y algunos reproductores pueden
-interrumpir la sincronización.
+1. Extrae el ZIP completo. Mantén DalePlay.exe y WebView2Loader.dll juntos.
+   Abre la aplicación y pulsa «Instalar extensión». Elige tu navegador.
+2. Si ya instalaste Connector desde una tienda admitida por tu compilación,
+   pulsa «Vincular extensión de tienda». Reinicia el navegador si hace falta.
+   Si no aparece el botón, comprueba que la compilación admite esa tienda.
+3. Para probar sin tienda, usa «Instalación manual». En Chromium activa el
+   modo desarrollador y carga la carpeta descomprimida que indica la app.
+   Consérvala y mantén ese modo activo. En perfiles compatibles de Windows
+   el asistente puede hacerlo con tu autorización. En Firefox de escritorio
+   142 o superior, abre about:debugging#/runtime/this-firefox y carga el
+   manifest.json como complemento temporal. Se pierde al reiniciar Firefox.
+4. En ambos equipos abre https://daleplay-ny15.onrender.com/ o el mismo
+   contenido. Espera a que cargue el reproductor. Pulsa «Conectar pestaña»
+   en el panel. Si está incrustado, concede acceso solo al sitio necesario.
+5. Elige Internet en la app, crea la sala y comparte el código por privado.
+   Si hay una dirección pública, revísala antes de copiar el enlace.
+   El invitado conecta su pestaña, pega el código o enlace y pulsa «Unirme».
+   Con un enlace corto también puede consultar el destino desde el panel.
+6. Prueba reproducir, pausar y saltar. «Solo controla el anfitrión» reserva el control
+   al anfitrión. Si el navegador bloquea el inicio, reproduce manualmente.
+   Para recuperar la última sala del anfitrión, vuelve a elegir el mismo
+   contenido y servidor antes de 24 horas y pulsa «Recuperar mi sala».
+   La recuperación depende de conservar los datos locales de la app.
+7. Para archivos locales basta con abrir una copia del mismo archivo en
+   cada app. El modo local usa un servidor del mismo equipo en el puerto 3190.
 
-Para archivos locales, abre DalePlay en cada equipo y elige una copia
-del mismo archivo. Usa Internet para conectar equipos distintos.
-El modo local requiere el servidor de desarrollo en el mismo equipo.
+Cambio de episodio
+
+Mantén la misma pestaña conectada. Si el sitio cambia al siguiente video
+o alguien con permiso elige otro, los demás siguen la dirección pública
+del video en el mismo sitio. DalePlay no pulsa «Siguiente» por su cuenta.
+El anfitrión puede reservarse los cambios con «Solo controla el anfitrión».
+El permiso para este sitio ayuda a conservar el acceso al navegar. Si
+cambia el proveedor incrustado, permite el nuevo origen desde el panel.
+La sala se conserva mientras vuelve a aparecer un reproductor compatible.
+Si el sitio no ofrece una dirección pública única, abre el mismo episodio
+manualmente en cada equipo. No se copian URLs privadas de reproducción.
+Cambiar el dominio, subdominio, protocolo o puerto de la página principal
+desconecta esa pestaña. Para otro sitio crea una nueva sala.
+Esta función requiere la versión del servidor incluida en estas fuentes.
+
+La instalación desde carpeta y las tiendas son canales distintos. No se
+garantiza compatibilidad con todos los servicios, anuncios, marcos o
+navegadores. Linux y macOS requieren validación. Sin soporte móvil o Safari.
+Para actualizar, cierra la app anterior y vuelve a vincular el navegador.
+Si cargaste la extensión desde carpeta, quita la anterior antes de cargar
+la nueva. Para retirar el conector, elimínalo del navegador y cierra la app.
+La copia local en %LOCALAPPDATA%\DalePlay\Connector y sus registros nativos
+son independientes de la descarga. Consulta DISTRIBUCION.txt para retirarlos.
+
+Privacidad en PRIVACIDAD.txt. Instrucciones de compilación en DISTRIBUCION.txt.

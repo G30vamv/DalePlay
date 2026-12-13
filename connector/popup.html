@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8">
+<style>
+body{width:296px;background:linear-gradient(145deg,#15372c,#0c1916 55%);color:#f3f9f7;font:14px "Segoe UI",system-ui;margin:16px}
+h1{font-size:20px;display:flex;align-items:center;gap:9px;letter-spacing:-.4px}
+h1 span{font-size:13px;color:#c6d3d3;font-weight:500;letter-spacing:0}
+p{color:#b5c9c3;overflow-wrap:anywhere;line-height:1.45;font-size:13px}
+#status{font-size:15px;color:#edfff8;border-top:1px solid #395249;padding-top:14px}
+button{background:#21352e;color:inherit;border:1px solid #405d51;border-radius:10px;width:100%;font:inherit;font-weight:600;cursor:pointer;margin:4px 0;padding:11px;overflow-wrap:anywhere}
+button:hover{filter:brightness(1.12)}button:focus-visible{outline:2px solid #84eebe;outline-offset:2px}
+#connect,#open{background:linear-gradient(#83f1b8,#4fda96);color:#08271b}
+#site{background:linear-gradient(#e0e8e8,#b3c3c3);color:#10211e}
+button:disabled{opacity:.55}
+</style>
+<h1><img width="30" height="30" src="32.png" alt="">DalePlay <span>Connector</span></h1>
+<p id="status" role="status">Abre el video y conecta esta pestaña con la aplicación.</p>
+<button id="open" hidden>Abrir invitación</button>
+<p>La app recibe la dirección filtrada y el estado del reproductor. En sala, quien tenga el control puede abrir otro video del mismo sitio para todos.</p>
+<button id="connect">Conectar pestaña</button>
+<button id="site" hidden>Permitir cambios de episodio en este sitio</button>
+<p id="why" hidden>Si el video está incrustado, permite su sitio. El acceso a todos los sitios es opcional.</p>
+<div id="origins"></div>
+<button id="all" hidden>Permitir reproductores en todos los sitios</button>
+<script src="media.js"></script><script src="popup.js"></script>
+</html>

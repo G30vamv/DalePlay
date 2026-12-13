@@ -4,6 +4,13 @@ let current = null;
 let busy = false;
 let temporary = '';
 let shown = '';
+let requested = null;
+
+function updateButtons() {
+  byId('invite').disabled = busy || Boolean(current?.page && !byId('public').checked);
+  if (!current?.connected || current.paused === requested?.paused || Date.now() >= requested?.until) requested = null;
+  byId('control').disabled = busy || Boolean(requested);
+}
 
 function show(text) {
   if (text === shown) return;
@@ -20,6 +27,14 @@ async function refresh() {
   byId('home').hidden = Boolean(current);
   byId('room').hidden = !current;
   if (!current) {
+    const { waiting } = await message('waiting');
+    byId('cancel').hidden = !waiting;
+    byId('create').hidden = byId('join').hidden = waiting;
+    if (waiting) {
+      byId('resume').hidden = true;
+      show('Invitación pendiente. Inicia el video y autoriza el reproductor si hace falta.');
+      return;
+    }
     byId('resume').hidden = !(await message('can_resume'));
     show(temporary || 'Conecta el reproductor de esta pestaña a una sala.');
     return;
@@ -27,15 +42,17 @@ async function refresh() {
   byId('host-setting').hidden = current.role !== 'host' || !current.connected;
   byId('host-only').checked = Boolean(current.hostOnly);
   byId('role').textContent = current.role === 'host' ? 'Anfitrión' : 'Invitado';
-  byId('control').hidden = current.role !== 'guest' || !current.connected || !current.shared || current.ad;
+  byId('control').hidden = !current.connected || current.paused == null ||
+    (current.role === 'guest' && !current.shared) || current.ad;
   byId('control').textContent = current.paused ? 'Reproducir para todos' : 'Pausar para todos';
   byId('count').textContent = current.participants ? current.participants + ' en la sala' : '';
   byId('copy').hidden = !current.code || Boolean(current.error);
   if (byId('page').textContent !== (current.page || '')) byId('public').checked = false;
   byId('confirm').hidden = !current.page;
   byId('page').textContent = current.page || '';
-  byId('invite').disabled = Boolean(current.page && !byId('public').checked);
+  updateButtons();
   byId('invite').hidden = !current.invitation || Boolean(current.error);
+  byId('manual').hidden = !current.manual;
   if (current.error) show(current.error);
   else if (!current.connected) show(current.code ? 'Reconectando…' : 'Conectando…');
   else if (current.role === 'guest' && current.hostOnline && !current.shared) show('Solo el anfitrión controla la reproducción.');
@@ -60,6 +77,7 @@ async function act(type, code) {
   } finally {
     for (const button of document.querySelectorAll('button')) button.disabled = false;
     busy = false;
+    updateButtons();
   }
 }
 
@@ -75,8 +93,12 @@ byId('host-only').onchange = async event => {
     busy = false;
   }
 };
-byId('control').onclick = () => act(current.paused ? 'room_play' : 'room_pause');
+byId('control').onclick = () => {
+  requested = { paused: !current.paused, until: Date.now() + 3000 };
+  act(requested.paused ? 'room_pause' : 'room_play');
+};
 byId('create').onclick = () => act('create');
+byId('cancel').onclick = () => act('cancel_invite');
 byId('resume').onclick = () => act('resume');
 byId('leave').onclick = () => act('leave');
 byId('join').onsubmit = event => {
@@ -101,7 +123,12 @@ byId('copy').onclick = async () => {
 
 byId('invite').onclick = async () => {
   if (current.page && !byId('public').checked) return;
-  const link = current.invitation;
+  let link = current.invitation;
+  if (current.page && current.role === 'host') {
+    const result = await chrome.runtime.sendMessage({ type: 'short_link', tabId: tab.id,
+      page: current.page, code: current.code }).catch(() => null);
+    if (result?.link) link = result.link;
+  }
   try {
     await navigator.clipboard.writeText(link);
     temporary = 'Enlace copiado.';
@@ -114,8 +141,10 @@ byId('invite').onclick = async () => {
 byId('public').onchange = refresh;
 
 async function permissions() {
+  byId('sites').replaceChildren();
   const home = chrome.runtime.getManifest().homepage_url;
-  const destination = tab.url?.startsWith(home + '#daleplay=') &&
+  const destination = tab.url?.startsWith(home + '#s=') ? (await message('destination'))?.page :
+    tab.url?.startsWith(home + '#daleplay=') &&
     new URLSearchParams(new URL(tab.url).hash.slice(1)).get('page');
   const allSites = { origins: ['https://*/*', 'http://*/*'] };
   if (await chrome.permissions.contains(allSites)) return;
@@ -132,9 +161,10 @@ async function permissions() {
     if (destination) await message('permit_invite');
   };
   const targets = destination ? [destination] : (await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: () => [...document.querySelectorAll('iframe[src]')].map(frame => frame.src)
-  }))[0].result;
+    target: { tabId: tab.id, allFrames: true },
+    func: () => [...document.querySelectorAll('iframe[src]')].filter(frame => frame.clientWidth && frame.clientHeight)
+      .map(frame => frame.src)
+  })).flatMap(frame => frame.result || []);
   const origins = new Set();
   for (const target of targets) {
     try {
@@ -152,10 +182,16 @@ async function permissions() {
       if (!await chrome.permissions.request(permission)) return;
       button.remove();
       if (destination) await message('permit_invite');
+      else await permissions();
     };
     if (!all.hidden) byId('sites').append(button);
   }
 }
 permissions().catch(() => {});
+const { manualInvite } = await chrome.storage.session.get('manualInvite');
+if (manualInvite?.until > Date.now() && !tab.url?.startsWith(chrome.runtime.getManifest().homepage_url)) {
+  byId('code').value = manualInvite.code;
+  temporary = 'Invitación recibida. Pulsa Unirme si es el mismo video.';
+} else if (manualInvite?.until <= Date.now()) await chrome.storage.session.remove('manualInvite');
 await refresh();
 setInterval(() => { if (!busy) refresh().catch(() => {}); }, 600);

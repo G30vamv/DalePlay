@@ -6,7 +6,9 @@
 <link rel="stylesheet" href="style.css">
 <script defer src="app.js"></script>
 <script defer src="browser.js"></script>
-<header><h1><span>▶</span> DalePlay</h1><strong id="status" role="status">Elige un archivo para empezar</strong><button id="setup" hidden>Instalar extensión</button></header>
+<header><h1><span class="mark" aria-hidden="true"></span>DalePlay</h1>
+<strong id="status" role="status">Elige qué reproducir</strong>
+<button id="setup" hidden>Instalar extensión</button></header>
 <dialog id="installer" aria-labelledby="install-title">
   <form method="dialog"><button aria-label="Cerrar" class="close">×</button></form>
   <h2 id="install-title">DalePlay en el navegador</h2>
@@ -15,6 +17,7 @@
   <label id="profile-label" hidden>Perfil existente<select id="profile"></select></label>
   <p id="steps"></p>
   <button id="install" hidden>Activar modo de desarrollador e instalar</button>
+  <button id="register" hidden>Vincular extensión de tienda</button>
   <button id="prepare">Instalación manual</button>
   <div id="location" hidden>
     <label>Ruta para seleccionar en el navegador<input readonly id="folder"></label>
@@ -23,24 +26,53 @@
   </div>
   <p role="status" id="progress"></p>
 </dialog>
+<dialog id="guide" aria-labelledby="guide-title">
+  <form method="dialog"><button aria-label="Cerrar" class="close">×</button></form>
+  <h2 id="guide-title">Conecta una pestaña</h2>
+  <ol>
+    <li>Instala DalePlay Connector en el navegador que vas a usar.</li>
+    <li>Abre el video y espera a que aparezca el reproductor.</li>
+    <li>Abre la extensión y pulsa «Conectar pestaña». Si el video está incrustado, permite el sitio del reproductor.</li>
+    <li>Vuelve a la app para crear una sala o pegar una invitación.</li>
+  </ol>
+  <button id="guide-install">Instalar extensión</button>
+</dialog>
 <main>
-  <video controls playsinline></video>
-  <section>
-    <label class="file">Abrir audio o video<input type="file" accept="video/*,audio/*" id="file"></label>
-    <p id="title">Cada participante abre su propia copia del mismo archivo.</p>
-    <label>Servidor<select id="server"><option value="wss://daleplay-ny15.onrender.com/room">Internet · Render</option><option value="ws://127.0.0.1:3190/room">Local · mismo equipo</option></select></label>
+  <div class="screen">
+    <video controls playsinline></video>
+    <div id="welcome">
+      <div class="signal" aria-hidden="true"><i></i></div>
+      <h2>¿Qué vemos hoy?</h2>
+      <p>Conecta una pestaña desde la extensión o abre un archivo de tu equipo.</p>
+      <button id="choose-browser" hidden>Cómo conectar una pestaña</button>
+    </div>
+    <div class="source">
+      <p id="title">Sin archivo seleccionado</p>
+      <label class="file"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 19V5h7l2 3h9v11Z"/></svg>Abrir archivo<input type="file" accept="video/*,audio/*" id="file"></label>
+    </div>
+  </div>
+  <section class="sidebar">
+    <h2>Tu sala</h2>
+    <label>Conexión<select id="server"><option value="wss://daleplay-ny15.onrender.com/room">Internet</option><option value="ws://127.0.0.1:3190/room">Local · mismo equipo</option></select></label>
     <div id="home">
+      <div id="recovery" hidden><button id="resume-room">Recuperar mi sala</button><button id="forget-room">Olvidar sala</button></div>
       <button id="create" disabled>Crear sala</button>
-      <label>Código de invitación<input id="code" maxlength="36" placeholder="Pega el código"></label>
+      <div class="divider">o únete a otra sala</div>
+      <label>Código o enlace de invitación<input id="code" maxlength="4096" placeholder="Pega la invitación"></label>
       <button id="join" disabled>Unirme</button>
     </div>
     <div hidden id="room">
-      <label id="host-setting" class="switch" hidden><span>Host control only</span><input type="checkbox" role="switch" id="host-only"></label>
+      <label id="host-setting" class="switch" hidden><span>Solo controla el anfitrión</span><input type="checkbox" role="switch" id="host-only"></label>
       <label>Código de sala<input readonly id="share"></label>
       <button id="copy">Copiar código</button>
+      <div id="links" hidden>
+        <label id="review" hidden><input id="public-page" type="checkbox">Confirmo que puedo compartir esta página <span id="page-url"></span></label>
+        <button id="copy-link">Copiar enlace</button>
+        <input id="room-link" aria-label="Enlace de sala" readonly hidden>
+      </div>
       <button id="leave">Salir de la sala</button>
     </div>
-    <p id="info">El archivo permanece en este equipo.</p>
+    <p id="info">Cada persona reproduce su propia copia del contenido.</p>
   </section>
 </main>
 </html>

@@ -1,0 +1,53 @@
+DalePlay 0.3.0 · compilación y revisión
+
+Requisitos
+Node.js 24, Rust estable, dependencias de Tauri 2 y WebView2 en Windows.
+En la raíz del repositorio, con PowerShell 7 y la plataforma de destino,
+ejecuta los siguientes comandos en orden.
+
+npm ci
+npx playwright install --no-shell chromium
+cargo build --locked
+cargo test --locked
+npm test
+cargo test --manifest-path desktop/Cargo.toml --locked --bin daleplay-desktop
+node scripts/connector.cjs target/chrome chrome
+node scripts/connector.cjs target/edge edge
+node scripts/connector.cjs target/firefox firefox
+node scripts/connector.cjs target/local local
+./scripts/package.ps1
+
+Los ZIP de tienda contienen manifest.json en la raíz. No envíes el paquete
+local a tiendas. Chrome y Edge asignan identificadores al crear las fichas.
+Crea borradores sin publicar, obtén ambos IDs de 32 letras a–p y asígnalos
+a DALEPLAY_CHROME_ID y DALEPLAY_EDGE_ID en el entorno de compilación.
+La app y el auxiliar nativo se compilan con esa misma lista cerrada.
+El ID de Firefox está definido en scripts/connector.cjs. Verifica su
+disponibilidad en AMO. No se distribuyen certificados ni claves privadas.
+
+En Windows x64, tras asignar ambos IDs en una terminal limpia, ejecuta
+
+$env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$env:USERPROFILE=/build"
+cargo build --release --locked --manifest-path desktop/Cargo.toml --bin daleplay-desktop
+./scripts/package.ps1 -WithWindows -ForSubmission
+
+Para probar sin IDs de tienda omite -ForSubmission. El ZIP local de
+Chromium conserva su propia clave pública. Compara SHA256SUMS.txt con
+los archivos que vayas a distribuir. Ejecuta el validador de Mozilla
+sobre el ZIP de Firefox y verifica cada tienda con su ID real antes de
+enviar a revisión. Las compilaciones sin firmar no avalan la firma de
+tienda. El código anterior de extension/ se conserva para regresiones y
+utilidades compartidas. El producto actual se genera desde connector/.
+
+Retirada
+Quita la extensión en cada navegador y cierra DalePlay. En Windows revisa
+en HKEY_CURRENT_USER los valores predeterminados de las claves
+Software\<proveedor>\NativeMessagingHosts\app.daleplay.connector
+de Google\Chrome, Microsoft\Edge, Mozilla, BraveSoftware\Brave-Browser
+o Vivaldi. Retira solo las entradas que apunten a native.json o firefox.json
+en %LOCALAPPDATA%\DalePlay\Connector. Después puedes retirar esa carpeta y
+las extensiones descomprimidas de la carpeta Extensions del perfil de la app.
+En Linux y macOS retira app.daleplay.connector.json de los directorios
+NativeMessagingHosts o native-messaging-hosts correspondientes solo si el
+destino pertenece a ~/.daleplay, y después retira esa copia. Borrar el
+perfil de la app implica perder la recuperación de sala.

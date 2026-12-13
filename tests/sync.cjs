@@ -179,15 +179,17 @@ async function checkSync(directory) {
   await waitPlayback(guest.demo, { paused: false });
   await waitText(host.popup, '#count', '2 en la sala');
   assert.deepEqual(pageErrors, []);
+  await waitText(guest.popup, '#control', 'Pausar para todos');
   await command(guest.demo, { paused: true });
   await waitPlayback(host.demo, { paused: true });
+  await waitText(guest.popup, '#control', 'Reproducir para todos');
   await command(guest.demo, { paused: false });
   await waitPlayback(host.demo, { paused: false });
   console.log('PASS — reconexión automática del anfitrión y recuperación del control compartido.');
 
   await host.popup.getByRole('button', { name: 'Copiar enlace de invitación' }).click();
   const link = await host.popup.evaluate(() => navigator.clipboard.text);
-  assert.ok(link === home + '#daleplay=' + code, 'Enlace de invitación inesperado');
+  assert.equal(link, home + '#d=' + Buffer.from(code.replaceAll('-', ''), 'hex').toString('base64url'));
   await guest.popup.getByRole('button', { name: 'Salir de la sala' }).click();
   await waitText(host.popup, '#count', '1 en la sala');
   await guest.demo.goto('about:blank');
@@ -198,7 +200,7 @@ async function checkSync(directory) {
   await waitPlayback(guest.demo, { paused: true, position: 12 });
   assert.deepEqual(pageErrors, []);
   console.log('PASS — ingreso por enlace y sincronización del invitado.');
-  return link;
+  return home + '#daleplay=' + code;
 }
 
 function launchServer() {
@@ -231,6 +233,7 @@ async function main() {
     }
     server = launchServer();
     await waitForServer(server);
+    if (process.env.DALEPLAY_EMBEDDED) return await embedded(directory, process.env.DALEPLAY_EMBEDDED);
     if (process.env.DALEPLAY_GENERIC) {
       await generic(directory);
       await desktop();
@@ -287,7 +290,7 @@ async function main() {
   }
 }
 
-const { generic, desktop, external } = require('./scenarios.cjs')({
+const { generic, desktop, external, embedded } = require('./scenarios.cjs')({
   root, url, openProfile, waitText, waitPlayback, command, setExtension: value => { extension = value; }
 });
 

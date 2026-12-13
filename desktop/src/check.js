@@ -13,12 +13,26 @@
   const file = document.getElementById('file');
   file.files = selection.files;
   file.dispatchEvent(new Event('change'));
+  const get = id => document.getElementById(id);
+  let code, resumed = false;
   const timer = setInterval(() => {
-    const create = document.getElementById('create');
-    if (!create.disabled && !document.getElementById('home').hidden) create.click();
-    if (document.getElementById('share').value.length === 36) {
+    if (!code && !get('create').disabled && !get('home').hidden) get('create').click();
+    if (get('share').value.length !== 36) return;
+    if (!code) {
+      code = get('share').value;
+      get('host-only').click();
+      get('leave').click();
+      if (!get('recovery').hidden) {
+        resumed = true;
+        get('resume-room').click();
+      }
+      return;
+    }
+    if (resumed && code === get('share').value && get('host-only').checked) {
       clearInterval(timer);
-      window.__TAURI__.core.invoke('room_checked');
+      get('leave').click();
+      get('forget-room').click();
+      if (get('recovery').hidden) window.__TAURI__.core.invoke('room_checked');
     }
   }, 100);
 })();

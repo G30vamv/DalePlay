@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "DalePlay Connector",
+  "version": "0.3.0",
+  "description": "Conecta el reproductor de la pestaña elegida con DalePlay en este equipo.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging",
+    "storage"
+  ],
+  "action": {
+    "default_title": "DalePlay Connector",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "16.png",
+      "32": "32.png",
+      "48": "48.png",
+      "128": "128.png"
+    }
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtFm3EU8DkudeL2a66DRlYrTnXuRdG6TvEdpTfUTjaYTDjUWgpomdLCAnj8LTOOCxgSc1bZnXdIZi3Owp6WqHfU9mykV9PW8bQs1SmfObX0RXK4xMojB9GFH7bTc/ObiuEx5vniTKFMJUFSHxCFXdJ9FsGFVzddUy4hQJpVcHLsw84x837Az3gxy83gu9q7No6nLH6R6btIozBJFFjr4MPYQIp2/Hqa2b3IkorJGwscPp30uWG1Jae/Tsbsqhm1Ddk6M5GihnEEFuRJX0tJklPhTzLWtSuVEHG5VXOVmGieS0W4WJkSRSKFjXZNqvFbjvLjOey16Vg5OGzWStO1ffDQIDAQAB",
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "16.png",
+    "32": "32.png",
+    "48": "48.png",
+    "128": "128.png"
+  }
+}

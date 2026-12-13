@@ -61,7 +61,7 @@ function Invoke-ControlButton($button) {
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 function Get-DalePlayEntry {
-    Find-Control (Get-ManagerDocument) $ae::NameProperty 'DalePlay'
+    Find-Control (Get-ManagerDocument) $ae::NameProperty 'DalePlay Connector'
 }
 
 $window = Wait-Control { Find-BrowserWindow } 9000

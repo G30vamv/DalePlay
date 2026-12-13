@@ -170,35 +170,41 @@ macro_rules! package {
 }
 
 fn extract(root: &Path, firefox: bool) -> io::Result<PathBuf> {
-    let files = if firefox {
+    let files: &[(&str, &[u8])] = if firefox {
         package!(
-            "extension-firefox",
+            "connector-firefox",
             "manifest.json",
             "media.js",
-            "invite.js",
+            "probe.js",
             "player.js",
             "worker.js",
             "popup.html",
             "popup.js",
-            "popup.css"
+            "16.png",
+            "32.png",
+            "48.png",
+            "128.png"
         )
     } else {
         package!(
-            "extension-online",
+            "connector",
             "manifest.json",
             "media.js",
-            "invite.js",
+            "probe.js",
             "player.js",
             "worker.js",
             "popup.html",
             "popup.js",
-            "popup.css"
+            "16.png",
+            "32.png",
+            "48.png",
+            "128.png"
         )
     };
     let directory = root
-        .join(if firefox { "Firefox" } else { "Chromium" })
+        .join(if firefox { "Firefox" } else { "Connector" })
         .join(env!("CARGO_PKG_VERSION"))
-        .join("shared-controls");
+        .join("native-v1");
     fs::create_dir_all(&directory)?;
     for (name, content) in files {
         let file = directory.join(name);
@@ -221,6 +227,142 @@ fn extract(root: &Path, firefox: bool) -> io::Result<PathBuf> {
 }
 
 #[tauri::command]
+pub fn store_available(name: String) -> bool {
+    use crate::connector::preview_pipe::{CHROME_STORE, EDGE_STORE};
+    name == "Firefox" || CHROME_STORE.is_some() || (name == "Edge" && EDGE_STORE.is_some())
+}
+
+#[tauri::command]
+pub fn register_store(name: String) -> Result<(), ()> {
+    let browser = lookup(&name)?;
+    if !store_available(name) {
+        return Err(());
+    }
+    register_connector(browser.name).map_err(|_| ())
+}
+
+fn register_connector(browser: &str) -> io::Result<()> {
+    use crate::connector::preview_pipe::{folder, origins, FIREFOX};
+    let root = folder().ok_or(io::ErrorKind::NotFound)?;
+    #[cfg(unix)]
+    crate::connector::preview_pipe::name().ok_or(io::ErrorKind::PermissionDenied)?;
+    fs::create_dir_all(&root)?;
+    let program = std::env::current_exe()?;
+    let app = root.join("DalePlay.exe");
+    if program != app {
+        #[cfg(windows)]
+        fs::copy(
+            program.with_file_name("WebView2Loader.dll"),
+            root.join("WebView2Loader.dll"),
+        )?;
+        fs::copy(&program, &app)?;
+    }
+    let host = root.join("DalePlayHost.exe");
+    let binary = include_bytes!(concat!(env!("OUT_DIR"), "/DalePlayHost.exe"));
+    if fs::read(&host).ok().as_deref() != Some(binary.as_slice()) {
+        fs::write(&host, binary)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&host, fs::Permissions::from_mode(0o700))?;
+    }
+    let mut data = serde_json::json!({
+        "name":"app.daleplay.connector","description":"DalePlay Connector","type":"stdio","path":host
+    });
+    if browser == "Firefox" {
+        data["allowed_extensions"] = serde_json::json!([FIREFOX]);
+    } else {
+        data["allowed_origins"] = serde_json::json!(origins());
+    }
+    #[cfg(windows)]
+    let manifest = root.join(if browser == "Firefox" {
+        "firefox.json"
+    } else {
+        "native.json"
+    });
+    #[cfg(unix)]
+    let manifest = {
+        let home = PathBuf::from(std::env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?);
+        let base = if cfg!(target_os = "macos") {
+            home.join("Library/Application Support")
+                .join(match browser {
+                    "Firefox" => "Mozilla",
+                    "Chrome" => "Google/Chrome",
+                    "Edge" => "Microsoft Edge",
+                    "Brave" => "BraveSoftware/Brave-Browser",
+                    "Chromium" => "Chromium",
+                    "Vivaldi" => "Vivaldi",
+                    _ => return Err(io::ErrorKind::Unsupported.into()),
+                })
+                .join("NativeMessagingHosts")
+        } else if browser == "Firefox" {
+            home.join(".mozilla/native-messaging-hosts")
+        } else {
+            std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| home.join(".config"))
+                .join(match browser {
+                    "Chrome" => "google-chrome",
+                    "Edge" => "microsoft-edge",
+                    "Brave" => "BraveSoftware/Brave-Browser",
+                    "Chromium" => "chromium",
+                    "Vivaldi" => "vivaldi",
+                    _ => return Err(io::ErrorKind::Unsupported.into()),
+                })
+                .join("NativeMessagingHosts")
+        };
+        fs::create_dir_all(&base)?;
+        base.join("app.daleplay.connector.json")
+    };
+    fs::write(&manifest, serde_json::to_vec(&data)?)?;
+    #[cfg(windows)]
+    register_manifest(browser, &manifest)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn register_manifest(browser: &str, manifest: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let vendor = match browser {
+        "Firefox" => "Mozilla",
+        "Edge" => r"Microsoft\Edge",
+        "Chromium" => r"Google\Chrome",
+        "Brave" => r"BraveSoftware\Brave-Browser",
+        "Vivaldi" => "Vivaldi",
+        "Chrome" | "Opera" | "Opera GX" => r"Google\Chrome",
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let reg = PathBuf::from(std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?)
+        .join("System32/reg.exe");
+    let key = format!(r"HKCU\Software\{vendor}\NativeMessagingHosts\app.daleplay.connector");
+    let status = Command::new(reg)
+        .args(["add", &key, "/ve", "/t", "REG_SZ", "/d"])
+        .arg(manifest)
+        .arg("/f")
+        .creation_flags(0x08000000)
+        .output()?;
+    if !status.status.success() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            String::from_utf8_lossy(&status.stderr).into_owned(),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(all(windows, debug_assertions))]
+pub fn check_registration() {
+    let root = crate::connector::preview_pipe::folder().unwrap();
+    assert!(root.join("test-only").is_file());
+    register_connector("Chrome").unwrap();
+    let path = extract(&root, false).unwrap();
+    assert!(path.join("probe.js").is_file());
+    println!("PASS registro local");
+}
+
+#[tauri::command]
 pub fn prepare(app: tauri::AppHandle, name: String) -> Result<String, ()> {
     let browser = lookup(&name)?;
     let root = app
@@ -229,6 +371,7 @@ pub fn prepare(app: tauri::AppHandle, name: String) -> Result<String, ()> {
         .map_err(|_| ())?
         .join("Extensions");
     let target = extract(&root, browser.name == "Firefox").map_err(|_| ())?;
+    register_connector(browser.name).map_err(|_| ())?;
     Ok(target.to_string_lossy().into_owned())
 }
 
@@ -358,7 +501,8 @@ mod tests {
             };
             let manifest = fs::read_to_string(file).unwrap();
             assert_eq!(manifest.contains("service_worker"), !firefox);
-            assert!(manifest.contains("https://daleplay-ny15.onrender.com/"));
+            assert!(manifest.contains("nativeMessaging"));
+            assert_eq!(manifest.contains("connector@daleplay.app"), firefox);
         }
         fs::remove_dir_all(root).unwrap();
     }

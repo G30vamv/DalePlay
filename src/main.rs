@@ -55,8 +55,9 @@ impl Timeline {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct RoomState {
+    episode: Option<String>,
     timeline: Timeline,
     participants: u32,
     host_online: bool,
@@ -69,6 +70,7 @@ struct Room {
     state: watch::Sender<RoomState>,
     controls: watch::Sender<bool>,
     seeks: watch::Sender<f64>,
+    suggestions: watch::Sender<String>,
     invitation: Option<(String, String)>,
     empty_since: Option<Instant>,
 }
@@ -92,6 +94,13 @@ fn prune(rooms: &mut HashMap<Uuid, Room>) {
 }
 
 type Rooms = Arc<Mutex<HashMap<Uuid, Room>>>;
+
+fn valid_episode(data: &str) -> bool {
+    (40..=3800).contains(&data.len())
+        && data
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
 
 fn valid_invite_id(id: &str) -> bool {
     id.len() == 64
@@ -150,6 +159,14 @@ enum Request {
     Playback {
         playback: Playback,
     },
+    Suggest {
+        data: String,
+        current: String,
+    },
+    Episode {
+        data: String,
+        playback: Playback,
+    },
     SetControls {
         shared: bool,
     },
@@ -168,6 +185,9 @@ enum Request {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Reply {
+    Suggest {
+        data: String,
+    },
     InviteSaved {
         id: String,
     },
@@ -188,6 +208,7 @@ enum Reply {
         key: Option<Uuid>,
     },
     State {
+        episode: Option<String>,
         playback: Playback,
         participants: u32,
         host_online: bool,
@@ -291,7 +312,7 @@ async fn admit(
             if &room.media != media {
                 return Err("Abre el mismo video que el anfitrión.");
             }
-            let state = *room.state.borrow();
+            let state = room.state.borrow().clone();
             if state.participants >= 32
                 || (!state.host_online
                     && state.participants == 31
@@ -342,6 +363,7 @@ fn create_room(
     }
     let code = room_code(key, &media);
     let (state, receiver) = watch::channel(RoomState {
+        episode: None,
         timeline: Timeline::new(playback),
         participants: 1,
         host_online: true,
@@ -355,6 +377,7 @@ fn create_room(
             state,
             controls: watch::channel(playback.paused).0,
             seeks: watch::channel(playback.position).0,
+            suggestions: watch::channel(String::new()).0,
             invitation: None,
             empty_since: None,
         },
@@ -398,10 +421,14 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
 
     // Solo el anfitrión recibe solicitudes. Su reproductor confirma el cambio
     // y conserva la autoridad sobre la posición, incluso durante una búsqueda.
-    let (mut controls, mut seeks) = {
+    let (mut controls, mut seeks, mut suggestions) = {
         let rooms = rooms.lock().await;
         let room = &rooms[&code];
-        (room.controls.subscribe(), room.seeks.subscribe())
+        (
+            room.controls.subscribe(),
+            room.seeks.subscribe(),
+            room.suggestions.subscribe(),
+        )
     };
     if send(&mut socket, Reply::Joined { code, key }).await {
         let mut heartbeat = time::interval(Duration::from_secs(2));
@@ -432,6 +459,7 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                             if !shared {
                                 controls.borrow_and_update();
                                 seeks.borrow_and_update();
+                                suggestions.borrow_and_update();
                             }
                         } else if let Ok(Request::Seek { position }) = request
                             && key.is_none() && (0.0..=604_800.0).contains(&position)
@@ -444,6 +472,26 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                             && room.state.borrow().shared_controls
                         {
                             room.controls.send_replace(paused);
+                        } else if let Ok(Request::Suggest { ref data, ref current }) = request
+                            && key.is_none() && valid_episode(data) && current.len()==16
+                            && let Some(room) = rooms.lock().await.get(&code)
+                            && room.state.borrow().shared_controls
+                            && room.state.borrow().episode.as_ref().is_some_and(|s|s.starts_with(current))
+                        {
+                            room.suggestions.send_replace(data.clone());
+                        } else if let Ok(Request::Episode { ref data, playback }) = request
+                            && key.is_some() && valid(playback)
+                            && valid_episode(data)
+                            && let Some(room) = rooms.lock().await.get(&code)
+                            && room.media.starts_with("site:")
+                        {
+                            controls.borrow_and_update();
+                            seeks.borrow_and_update();
+                            suggestions.borrow_and_update();
+                            room.state.send_modify(|state| {
+                                state.episode = Some(data.clone());
+                                state.timeline = Timeline::new(playback);
+                            });
                         } else if let Ok(Request::Playback { playback }) = request
                             && key.is_some() && valid(playback)
                             && let Some(room) = rooms.lock().await.get(&code)
@@ -454,6 +502,10 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                     Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                     _ => break,
                 },
+                _ = suggestions.changed(), if key.is_some() => {
+                    let data = suggestions.borrow_and_update().clone();
+                    if !send(&mut socket,Reply::Suggest {data}).await {break;}
+                },
                 _ = seeks.changed(), if key.is_some() => {
                     let position = *seeks.borrow_and_update();
                     if !send(&mut socket, Reply::Seek { position }).await { break; }
@@ -463,12 +515,12 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                     if !send(&mut socket, Reply::SetPaused { paused }).await { break; }
                 },
                 _ = receiver.changed() => {
-                    let state = *receiver.borrow_and_update();
+                    let state = receiver.borrow_and_update().clone();
                     if !send_state(&mut socket, state).await { break; }
                 },
                 _ = heartbeat.tick() => {
                     if last_seen.elapsed() > Duration::from_secs(35) { break; }
-                    let state = *receiver.borrow();
+                    let state = receiver.borrow().clone();
                     if !send_state(&mut socket, state).await { break; }
                 }
             }
@@ -497,6 +549,7 @@ async fn send_state(socket: &mut WebSocket, state: RoomState) -> bool {
     send(
         socket,
         Reply::State {
+            episode: state.episode,
             playback: state.timeline.snapshot(),
             participants: state.participants,
             host_online: state.host_online,

@@ -10,6 +10,39 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 #[derive(Default)]
 pub struct Connection(Mutex<Option<(u32, mpsc::Sender<String>)>>);
 
+const ONLINE: &str = "wss://daleplay-ny15.onrender.com/room";
+const LOCAL: &str = "ws://127.0.0.1:3190/room";
+
+#[tauri::command]
+pub async fn lookup_invitation(online: bool, id: String) -> Result<String, ()> {
+    if id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(());
+    }
+    timeout(Duration::from_secs(35), async {
+        let (mut socket, _) = connect_async(if online { ONLINE } else { LOCAL })
+            .await
+            .map_err(|_| ())?;
+        let request = serde_json::json!({"type":"resolve_invite","id":id});
+        socket
+            .send(Message::Text(request.to_string().into()))
+            .await
+            .map_err(|_| ())?;
+        while let Some(Ok(message)) = socket.next().await {
+            if let Message::Text(text) = message {
+                let reply: serde_json::Value = serde_json::from_str(&text).map_err(|_| ())?;
+                return reply["data"]
+                    .as_str()
+                    .filter(|s| s.len() <= 3900)
+                    .map(str::to_owned)
+                    .ok_or(());
+            }
+        }
+        Err(())
+    })
+    .await
+    .map_err(|_| ())?
+}
+
 #[tauri::command]
 pub fn open_room(
     online: bool,
@@ -20,11 +53,7 @@ pub fn open_room(
     let (tx, mut rx) = mpsc::channel::<String>(32);
     *connection.0.lock().unwrap() = Some((id, tx));
     tauri::async_runtime::spawn(async move {
-        let url = if online {
-            "wss://daleplay-ny15.onrender.com/room"
-        } else {
-            "ws://127.0.0.1:3190/room"
-        };
+        let url = if online { ONLINE } else { LOCAL };
         if let Ok(Ok((mut socket, _))) = timeout(Duration::from_secs(60), connect_async(url)).await
         {
             let _ = events.send("open".into());

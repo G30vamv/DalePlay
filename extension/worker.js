@@ -38,7 +38,7 @@ function remember(session, playback) {
   session.saved = playback;
   session.savedAt = updated;
   storageReady.then(() => chrome.storage.local.set({
-    ['room:' + code]: { media, code, key, playback, hostOnly, updated, server: demo }
+    ['room:' + code]: { media, code, key, playback, hostOnly, updated, server: demo, short: session.short }
   })).then(() => { session.saveFailed = false; }).catch(() => {
     session.saved = null;
     session.saveFailed = true;
@@ -51,19 +51,39 @@ const roomPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 function invitationLink(media, code, page) {
   if (!code) return null;
   const url = new URL(media);
-  const params = new URLSearchParams({ daleplay: code });
-  if (media !== demo) {
-    const video = url.searchParams.get('v');
-    if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/watch' ||
-        !videoIdPattern.test(video || '')) {
-      if (!page || page !== media) return null;
-      params.set('page', page);
-    } else params.set('v', video);
-  }
-  return demo + '#' + params;
+  if (!roomPattern.test(code)) return null;
+  const compact = encode(Uint8Array.from(code.match(/[a-f0-9]{2}/gi), pair => parseInt(pair, 16)));
+  if (media === demo) return demo + '#d=' + compact;
+  const video = url.searchParams.get('v');
+  if (url.origin === 'https://www.youtube.com' && url.pathname === '/watch' &&
+      videoIdPattern.test(video || '')) return demo + '#d=' + compact + '&v=' + video;
+  if (!page || page !== media) return demo + '#m=' + compact;
+  return demo + '#' + new URLSearchParams({ daleplay: code, page });
 }
 
 const mediaIdentity = canonical;
+
+async function shortLink(session) {
+  if (!session.key || !session.connected || !session.page || session.page !== session.media) return;
+  const socket = session.socket;
+  const { token, id, data } = await sealInvite(session);
+  if (session.socket !== socket || sessions.get(session.tabId) !== session || session.pendingLink) return;
+  return new Promise(resolve => {
+    const finish = ok => {
+      clearTimeout(timer);
+      delete session.pendingLink;
+      if (ok) {
+        session.short = true;
+        session.savedAt = 0;
+        remember(session, session.saved);
+      }
+      resolve(ok ? demo + '#s=' + token : null);
+    };
+    const timer = setTimeout(() => finish(false), 3000);
+    session.pendingLink = { id, finish };
+    send(session, { type: 'save_invite', id, data });
+  });
+}
 
 function stop(tabId) {
   const session = sessions.get(tabId);
@@ -75,6 +95,7 @@ function stop(tabId) {
   sessions.delete(tabId);
   clearTimeout(session.retry);
   clearInterval(session.heartbeat);
+  clearInterval(session.frameCheck);
   clearTimeout(session.recoveryTimeout);
   session.socket?.close();
   toPlayer(session, { type: 'set_role', role: null }).catch(() => {});
@@ -136,6 +157,10 @@ function connect(session) {
     if (sessions.get(tabId) !== session || session.socket !== socket) return;
     session.lastSeen = Date.now();
     const message = JSON.parse(data);
+    if (message.type === 'invite_saved' && session.pendingLink?.id === message.id) {
+      session.pendingLink.finish(true);
+      return;
+    }
     if (message.type === 'pong' && message.nonce === session.nonce) {
       session.rtt = Math.round(performance.now() - session.probeAt);
       return;
@@ -155,11 +180,17 @@ function connect(session) {
     }
     if (message.type === 'joined') {
       session.code = message.code;
+      if (session.role === 'guest') {
+        chrome.storage.session.get('manualInvite').then(({ manualInvite }) => {
+          if (manualInvite?.code === session.code) return chrome.storage.session.remove('manualInvite');
+        }).catch(() => {});
+      }
       session.key = message.key;
       delete session.resumePlayback;
       session.connected = true;
       session.shared = false;
       if (session.role === 'host') send(session, { type: 'set_controls', shared: !session.hostOnly });
+      if (session.short) shortLink(session).catch(() => {});
       session.attempts = 0;
     }
     if (message.type === 'seek' && session.role === 'host' && !session.hostOnly && !session.recovery) {
@@ -182,7 +213,7 @@ function connect(session) {
         const playback = { ...message.playback };
         if (!playback.paused && session.rtt < 1000) playback.position += session.rtt / 2000;
         const result = await toPlayer(session, {
-          type: 'apply_playback', playback
+          type: 'apply_playback', playback, shared: session.shared
         }).catch(() => null);
         session.ad = Boolean(result?.ad);
         session.blocked = Boolean(result?.blocked);
@@ -273,6 +304,7 @@ async function start(tabId, role, code, invite) {
     code = saved.code;
   }
   const session = { tabId, media, wire, hostOnly: false, page: publicPage(tab.url), role, code, attempts: 0, participants: 0 };
+  if (invite?.token && invite.media === session.page) session.token = invite.token;
   for (let attempt = 0; ; attempt++) {
     if (invite && pendingInvites.get(tabId) !== invite) return;
     const current = await chrome.tabs.get(tabId);
@@ -288,11 +320,12 @@ async function start(tabId, role, code, invite) {
       const assigned = await toPlayer(session, { type: 'set_role', role }).catch(() => null);
       if (assigned?.playback) break;
     }
-    if (!invite || attempt >= 40) throw new Error(selected.error || 'Vuelve a abrir la invitación.');
-    await new Promise(resolve => setTimeout(resolve, 250));
+    if (!invite || attempt >= 180) throw new Error(selected.error || 'Vuelve a abrir la invitación.');
+    await new Promise(resolve => setTimeout(resolve, attempt < 10 ? 250 : 1000));
   }
   if (saved) {
     session.hostOnly = Boolean(saved.hostOnly);
+    session.short = saved.short;
     session.key = saved.key;
     session.resumePlayback = { position: saved.playback.position, paused: true };
     for (let attempt = 0; ; attempt++) {
@@ -311,6 +344,15 @@ async function start(tabId, role, code, invite) {
     return;
   }
   sessions.set(tabId, session);
+  if (role === 'host' && session.frameId) {
+    session.frameCheck = setInterval(async () => {
+      if (!session.connected || session.rebinding || session.recovery) return;
+      const state = await toPlayer(session, { type: 'read_player' }).catch(() => null);
+      if (sessions.get(tabId) !== session || state?.playback) return;
+      session.playerMissing = true;
+      reattach(session).catch(() => {});
+    }, 2000);
+  }
   connect(session);
 }
 
@@ -321,7 +363,7 @@ async function joinInvitation(tabId, invite) {
     await start(tabId, 'guest', invite.code, invite);
   } catch (error) {
     if (pendingInvites.get(tabId) === invite && !sessions.has(tabId)) {
-      sessions.set(tabId, { tabId, media: invite.media, role: 'guest', error: error.message });
+      await chrome.storage.session.set({ manualInvite: { code: invite.code, until: Date.now() + 600000 } });
     }
   } finally {
     if (pendingInvites.get(tabId) === invite) pendingInvites.delete(tabId);
@@ -334,16 +376,37 @@ async function openInvitation(tabId, rawUrl) {
   const url = new URL(rawUrl);
   if (url.origin + url.pathname !== demo || url.search) return;
   const params = new URLSearchParams(url.hash.slice(1));
-  const code = params.get('daleplay');
+  let code = params.get('daleplay');
+  let page = params.get('page');
+  const compact = params.get('d') ?? params.get('m');
+  if (compact !== null) {
+    if (code || page || !/^[\w-]{22}$/.test(compact) || encode(decode(compact)) !== compact) return;
+    const hex = Array.from(decode(compact), b => b.toString(16).padStart(2, '0')).join('');
+    code = hex.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
+    if (params.has('m')) params.set('manual', '1');
+  }
+  if (params.has('s')) {
+    if (params.size !== 1) return;
+    try {
+      ({ code, page } = await resolveInvite(params.get('s')));
+    } catch {
+      return { error: 'Enlace no disponible. Pide al anfitrión que retome la sala y vuelve a abrirlo.' };
+    }
+    if ((await chrome.tabs.get(tabId)).url !== rawUrl || sessions.has(tabId) || pendingInvites.has(tabId)) return;
+  }
   const video = params.get('v');
   if (!roomPattern.test(code || '') || (video !== null && !videoIdPattern.test(video))) return;
-  const page = params.get('page');
+  if (params.has('manual')) {
+    if (page !== null || video !== null || params.get('manual') !== '1') return;
+    await chrome.storage.session.set({ manualInvite: { code, until: Date.now() + 600000 } });
+    return { manual: true, accepted: true };
+  }
   if (page !== null) {
     if (video !== null || !page || publicPage(page) !== page || page === demo) return;
     const origin = new URL(page).origin + '/*';
     if (!await chrome.permissions.contains({ origins: [origin] })) return { origin };
   }
-  const invite = { code, media: page || (video ? 'https://www.youtube.com/watch?v=' + video : demo) };
+  const invite = { code, token: params.get('s'), media: page || (video ? 'https://www.youtube.com/watch?v=' + video : demo) };
   pendingInvites.set(tabId, invite);
   if (!video && !page) {
     await joinInvitation(tabId, invite);
@@ -395,6 +458,18 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.url !== chrome.runtime.getURL('popup.html')) return;
   const tabId = message.tabId;
   const session = sessions.get(tabId);
+  if (message.type === 'short_link' && session?.role === 'host' && session.page === message.page &&
+      session.code === message.code) {
+    shortLink(session).then(link => respond({ link }), () => respond({}));
+    return true;
+  }
+  if (message.type === 'destination') {
+    chrome.tabs.get(tabId).then(async tab => {
+      if (!tab.url?.startsWith(demo + '#s=')) return;
+      return (await resolveInvite(tab.url.slice(demo.length + 3))).page;
+    }).then(page => respond({ page }), () => respond({}));
+    return true;
+  }
   if (message.type === 'host_only') {
     if (session?.role !== 'host' || !session.connected || typeof message.hostOnly !== 'boolean') {
       respond({ error: 'Solo el anfitrión puede cambiar el control.' });
@@ -408,6 +483,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     return;
   }
   if (message.type === 'room_play' || message.type === 'room_pause') {
+    if (session?.role === 'host' && session.connected && !session.recovery) {
+      toPlayer(session, { type: 'set_paused', paused: message.type === 'room_pause' })
+        .then(result => respond(result?.playback && !result.blocked ? {} : { error: 'Usa el reproductor de la pestaña.' }))
+        .catch(() => respond({ error: 'Reproductor no disponible.' }));
+      return true;
+    }
     if (session?.role === 'guest' && session.shared && session.connected && !session.recovery) {
       send(session, { type: 'set_paused', paused: message.type === 'room_pause' });
       respond({});
@@ -428,11 +509,22 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (!session) respond(null);
     else {
       const { role, code, participants, connected, hostOnline, blocked, playerMissing, error } = session;
+      const invitation = invitationLink(session.media, code, session.page);
       respond({ role, code, participants, connected, hostOnline, blocked, playerMissing, error,
         hostOnly: session.hostOnly, shared: session.shared, paused: session.paused, ad: session.ad, rtt: session.rtt, saveFailed: session.saveFailed,
-        page: session.media !== demo && !invitationLink(session.media, code) ? session.page : null,
-        invitation: invitationLink(session.media, code, session.page) });
+        page: invitation?.includes('&page=') ? session.page : null,
+        manual: invitation?.startsWith(demo + '#m='),
+        invitation: session.token ? demo + '#s=' + session.token : invitation });
     }
+  }
+  if (message.type === 'waiting') {
+    respond({ waiting: pendingInvites.has(tabId) });
+    return;
+  }
+  if (message.type === 'cancel_invite') {
+    pendingInvites.delete(tabId);
+    respond({});
+    return;
   }
   if (message.type === 'leave') {
     stop(tabId);

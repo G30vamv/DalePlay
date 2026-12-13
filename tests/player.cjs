@@ -20,7 +20,7 @@ vm.runInNewContext(fs.readFileSync('extension/player.js', 'utf8'), {
     onMessage: { addListener(fn) { receive = fn; } },
     async sendMessage(message) { sent.push(message.playback); }
   } },
-  performance: { now: () => now }, HTMLMediaElement: { HAVE_FUTURE_DATA: 3 },
+  performance: { now: () => now }, navigator: { userActivation: { isActive: true } },
   clearTimeout, clearInterval, setInterval(fn) { monitor = fn; }
 });
 function send(type, fields) {
@@ -46,6 +46,12 @@ ad = false;
 sync(46, true);
 assert.equal(position, 46);
 player.seeking = false;
+position = 45.1;
+events.seeked({ target: player, type: 'seeked', isTrusted: true });
+for (let i = 0; i < 4; i++) sync(46, true);
+assert.equal(writes.length, 4, 'No repetir un salto redondeado en pausa');
+assert.equal(sent.length, 0, 'No reenviar la corrección como orden local');
+position = 46;
 send('set_role', { role: 'host' });
 ad = true;
 position = 2;
@@ -60,3 +66,74 @@ monitor();
 assert.equal(sent.at(-1).position, 47);
 assert.ok(!sent.at(-1).paused);
 console.log('PASS — salto de 12 s sin reinicio y anuncios simulados de ambos roles.');
+
+{
+  const box = () => ({ left: 0, top: 0, width: 854, height: 480 });
+  const clip = { ...player, tagName: 'VIDEO', duration: 20, paused: false, ended: false, getBoundingClientRect: box };
+  const movie = { ...clip, duration: 6187, paused: true };
+  let candidates = [clip], overlay = true, handler;
+  vm.runInNewContext(fs.readFileSync('extension/player.js', 'utf8'), {
+    innerWidth: 854, innerHeight: 480, location: { hostname: 'example.test' },
+    document: { addEventListener() {}, querySelectorAll(selector) {
+      if (selector === 'iframe[src]') return overlay ? [{ getBoundingClientRect: box }] : [];
+      return candidates;
+    } },
+    chrome: { runtime: { onMessage: { addListener(fn) { handler = fn; } } } },
+    clearTimeout, clearInterval
+  });
+  function select() {
+    let result;
+    handler({ type: 'select_player' }, {}, value => { result = value; });
+    return result;
+  }
+  assert.ok(select().error);
+  overlay = false;
+  assert.equal(select().playback.paused, false);
+  candidates.push(movie);
+  assert.equal(select().playback.paused, true);
+  console.log('PASS — clip superpuesto, video breve independiente y película en pausa.');
+}
+
+{
+  const media = Object.assign(new EventTarget(), {
+    paused: false, readyState: 4, currentTime: 3, duration: 90, isConnected: true,
+    async play() { this.paused = false; }, pause() { this.paused = true; }
+  });
+  let control, disconnect, report, state, advertising = false;
+  const port = {
+    onMessage: { addListener(fn) { control = fn; } },
+    onDisconnect: { addListener(fn) { disconnect = fn; } },
+    postMessage(packet) { state = packet; }
+  };
+  vm.runInNewContext(fs.readFileSync('connector/player.js', 'utf8'), {
+    dalePlayCandidate:media, location:{hostname:'www.youtube.com'},
+    document: Object.assign(new EventTarget(), { querySelector: () => advertising }),
+    window: new EventTarget(), chrome: { runtime: { connect: () => port } },
+    setTimeout(fn) { report = fn; }, clearTimeout
+  });
+  for (const pause of [false, true]) {
+    control({ v: 1, action: 'seek', position: pause ? 13 : 42 });
+    media.seeking = true;
+    media.pause();
+    report();
+    assert.equal(state.paused, false);
+    if (pause) control({ v: 1, action: 'pause' });
+    media.seeking = false;
+    media.dispatchEvent(new Event('seeked'));
+    assert.equal(media.paused, pause);
+  }
+  advertising = true;
+  control({v:1,action:'sync',id:5,position:21,paused:false});
+  report();
+  assert.equal(state.ad,true);
+  assert.equal(media.currentTime,13);
+  assert.equal(media.paused,true);
+  advertising = false;
+  control({v:1,action:'idle'});
+  report();
+  assert.equal(state.ack,5);
+  assert.equal(media.currentTime,21);
+  assert.equal(media.paused,false);
+  disconnect();
+  console.log('PASS — conector simulado, reanudación tras salto y pausa explícita durante la carga.');
+}
