@@ -69,6 +69,7 @@ struct Room {
     state: watch::Sender<RoomState>,
     controls: watch::Sender<bool>,
     seeks: watch::Sender<f64>,
+    invitation: Option<(String, String)>,
     empty_since: Option<Instant>,
 }
 
@@ -92,9 +93,46 @@ fn prune(rooms: &mut HashMap<Uuid, Room>) {
 
 type Rooms = Arc<Mutex<HashMap<Uuid, Room>>>;
 
+fn valid_invite_id(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+}
+
+fn save_invite(rooms: &mut HashMap<Uuid, Room>, code: Uuid, id: &str, data: &str) -> bool {
+    if !valid_invite_id(id)
+        || !(40..=3900).contains(&data.len())
+        || !data
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        || rooms.iter().any(|(other, room)| {
+            *other != code
+                && room
+                    .invitation
+                    .as_ref()
+                    .is_some_and(|(token, _)| token == id)
+        })
+    {
+        return false;
+    }
+    let Some(room) = rooms.get_mut(&code) else {
+        return false;
+    };
+    room.invitation = Some((id.to_owned(), data.to_owned()));
+    true
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Request {
+    SaveInvite {
+        id: String,
+        data: String,
+    },
+    ResolveInvite {
+        id: String,
+    },
     Create {
         media: String,
         playback: Playback,
@@ -130,6 +168,12 @@ enum Request {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Reply {
+    InviteSaved {
+        id: String,
+    },
+    Invitation {
+        data: Option<String>,
+    },
     Seek {
         position: f64,
     },
@@ -311,6 +355,7 @@ fn create_room(
             state,
             controls: watch::channel(playback.paused).0,
             seeks: watch::channel(playback.position).0,
+            invitation: None,
             empty_since: None,
         },
     );
@@ -326,6 +371,23 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
     let Ok(request) = serde_json::from_str(&first) else {
         return;
     };
+    if let Request::ResolveInvite { id } = request {
+        if !valid_invite_id(&id) {
+            send(&mut socket, Reply::Invitation { data: None }).await;
+            return;
+        }
+        let data = {
+            let mut rooms = rooms.lock().await;
+            prune(&mut rooms);
+            rooms
+                .values()
+                .filter_map(|r| r.invitation.as_ref())
+                .find(|(token, _)| *token == id)
+                .map(|(_, data)| data.clone())
+        };
+        send(&mut socket, Reply::Invitation { data }).await;
+        return;
+    }
     let (code, key, mut receiver) = match admit(&rooms, request).await {
         Ok(session) => session,
         Err(message) => {
@@ -352,6 +414,13 @@ async fn session(mut socket: WebSocket, rooms: Rooms) {
                         let request = serde_json::from_str(&text);
                         if let Ok(Request::Probe { nonce }) = request {
                             if !send(&mut socket, Reply::Pong { nonce }).await { break; }
+                        } else if let Ok(Request::SaveInvite { id, data }) = &request
+                            && key.is_some()
+                        {
+                            let saved = save_invite(&mut *rooms.lock().await, code, id, data);
+                            if saved && !send(&mut socket, Reply::InviteSaved { id: id.clone() }).await {
+                                break;
+                            }
                         } else if let Ok(Request::SetControls { shared }) = request
                             && key.is_some() && let Some(room) = rooms.lock().await.get(&code)
                         {
@@ -467,6 +536,28 @@ async fn demo_audio() -> impl IntoResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invitations_are_bounded_and_unique_per_room() {
+        let mut rooms = HashMap::new();
+        let playback = Playback {
+            position: 0.0,
+            paused: true,
+        };
+        let (one, _, _) =
+            create_room(&mut rooms, "first".into(), playback, Uuid::new_v4()).unwrap();
+        let (two, _, _) =
+            create_room(&mut rooms, "second".into(), playback, Uuid::new_v4()).unwrap();
+        let id = "a".repeat(64);
+        let data = "aB-_".repeat(20);
+        assert!(!save_invite(&mut rooms, one, "bad", &data));
+        assert!(!save_invite(&mut rooms, one, &id, &"x".repeat(3901)));
+        assert!(!save_invite(&mut rooms, one, &id, &" ".repeat(80)));
+        assert!(save_invite(&mut rooms, one, &id, &data));
+        assert!(!save_invite(&mut rooms, two, &id, &data));
+        assert!(save_invite(&mut rooms, one, &"b".repeat(64), &data));
+        assert!(save_invite(&mut rooms, two, &id, &data));
+    }
 
     #[tokio::test]
     async fn returning_host_has_a_reserved_seat() {
