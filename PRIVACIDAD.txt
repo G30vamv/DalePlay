@@ -1,11 +1,11 @@
 DalePlay y DalePlay Connector · Política de privacidad
-13 de diciembre de 2026 · versión 0.3.0
+13 de diciembre de 2026 · versión 0.3.1
 
 DalePlay sincroniza controles entre personas que reproducen el mismo
 contenido. No requiere una cuenta de DalePlay ni recibe el audio, el video,
 las contraseñas o las cookies de tus servicios. Cada persona necesita
 su propio acceso. El código del proyecto no incorpora publicidad,
-telemetría de uso ni venta de datos.
+seguimiento publicitario ni venta de datos. El diagnóstico es opcional.
 
 En el navegador
 El panel consulta la pestaña elegida y los orígenes de sus marcos para
@@ -23,8 +23,26 @@ cuando es posible, el código de invitación si lo hay, la duración, posición,
 estado de reproducción y contadores de cambios. El panel conserva en memoria
 de sesión la invitación pendiente por pestaña. Deja de usarla a los diez
 minutos y la elimina al conectar, cerrar la pestaña o terminar la sesión.
-La instalación puede leer nombres de perfiles locales para mostrar el
-selector. No se envían esos nombres al servidor.
+La instalación automática controla una pestaña en el navegador elegido
+y activa el modo de desarrollador en ese perfil. La familia del navegador
+se comunica localmente a la aplicación.
+
+Diagnóstico de sincronización
+Está desactivado por defecto. Si lo habilitas en Diagnóstico, la app puede
+enviar errores de pestañas conectadas a salas por Internet al servicio
+de DalePlay en Render. Se usan categorías de fallo, versión de la app,
+familia estimada del navegador, desfase y latencia en milisegundos cuando
+están disponibles. Solo se identifica el sitio si coincide con el catálogo
+de dominios admitidos. Los demás se agrupan como «other». Se excluyen las
+direcciones completas, títulos, códigos, claves, cookies y archivos.
+Cada informe tiene un identificador aleatorio para evitar duplicados.
+El servidor lo guarda en memoria hasta 24 horas y lo excluye del registro.
+El equipo guarda hasta 20 pendientes y reintenta al abrir la app o al
+recuperar la conexión. Descarta los caducados tras 24 horas al procesarlos.
+Al desactivar la opción se borra la cola local. Un envío ya iniciado puede
+completarse. El desarrollador consulta errores en los registros de Render,
+sujetos a la retención de su plan (https://render.com/docs/logging).
+No se crean perfiles de usuario. Render puede procesar direcciones IP.
 
 La app guarda en el perfil local los datos de la última sala creada
 por el anfitrión, incluidos servidor, identificador, código, clave y

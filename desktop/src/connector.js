@@ -29,12 +29,23 @@
         change.position <= (state.duration ?? 604800)) queued.position = change.position;
     if (!Object.keys(queued).length) queued = null;
   }
+  let mismatch, started;
+  function checkSync(paused, position) {
+    const drift = state.position - position;
+    const error = state.paused !== paused ? (paused ? 'pause' : 'play') :
+      Math.abs(drift) > 1.5 ? 'drift' : null;
+    if (!error || state.seeking || mismatch !== error) {
+      mismatch = state.seeking ? null : error;
+      started = now();
+    } else if (now() - started > 4000) window.syncDiagnostics?.record(error, drift);
+  }
   function follow({ paused, position }, shared) {
     if (state.ad || state.loading) return;
     if (request && shared && now() < request.until &&
         ((request.paused != null && request.paused !== paused) ||
          (request.position != null && Math.abs(position - request.position) > 1.5))) return;
     request = null;
+    checkSync(paused,position);
     const target = {};
     if (paused !== (queued?.paused ?? pending?.paused ?? state.paused)) target.paused = paused;
     const current = queued?.position ?? pending?.position ?? state.position;
@@ -62,6 +73,7 @@
   };
   panel.querySelector('#detach').onclick = cancel;
   function reset() {
+    mismatch = null;
     panel.hidden = true;
     state = pending = queued = request = lastReport = held = null;
     closing = false;
@@ -71,19 +83,26 @@
     if (state && state.session !== next?.session) reset();
     if (!next) return;
     if (!state) {
-      if (!room.attach({ read, apply, follow, cancel, navigate, page:next.page, site:next.site }, next.media, next.code)) return;
+      if (!room.attach({ read, apply, follow, cancel, navigate, browser:next.browser, page:next.page, site:next.site }, next.media, next.code)) return;
       input.value = '';
       panel.hidden = false;
     }
     let previous = state;
     state = next;
     if (previous && (previous.epoch !== next.epoch || previous.loading !== next.loading || previous.media !== next.media)) {
+      mismatch = null;
       pending = request = lastReport = held = null;
       if (queued?.action !== "navigate") queued = null;
       if (!next.loading || !previous.loading) room.updateEpisode(next);
       previous = null;
     }
     const confirmed = pending && next.ack === pending.id;
+    if (next.blocked && !previous?.blocked) window.syncDiagnostics?.record('blocked');
+    if (pending && !confirmed && !next.ad && !next.loading && !pending.reported && now()-pending.sent > 6000) {
+      pending.reported = true;
+      window.syncDiagnostics?.record(pending.position != null ? 'seek' : pending.paused ? 'pause' : 'play',
+        pending.position != null ? next.position - pending.position : 0);
+    }
     if (confirmed) pending = null;
     if (request && request.until <= now()) request = null;
     if (!closing && !next.loading && previous && previous.sample !== next.sample) {
@@ -120,9 +139,10 @@
         const command = { session: state.session, id: ++serial, action: closing ? 'detach' : 'sync', ...queued };
         queued = null;
         await invoke(command);
-        if (command.action !== "navigate") pending = command;
+        if (command.action !== "navigate") pending = {...command,sent:now()};
       }
     } catch {
+      window.syncDiagnostics?.record('connector');
       status.textContent = 'No se pudo consultar el conector.';
     } finally { polling = false; }
   }, 70);

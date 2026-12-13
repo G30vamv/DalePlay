@@ -1,4 +1,5 @@
-# Solo maneja la ventana del navegador identificada por la URL de inicio de DalePlay.
+# La primera ventana normal en orden Z conserva el perfil y las sesiones del usuario.
+param([int]$OnlyProcess = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -Namespace DalePlay -Name Window -MemberDefinition '
@@ -35,14 +36,16 @@ function Get-ManagerDocument {
             $value.Current.Value -match '^(chrome|brave|edge|vivaldi)://extensions/?$') { return $doc }
     }
 }
-function Find-BrowserWindow {
+function Find-BrowserWindow([switch]$Marker) {
     $wins = $ae::RootElement.FindAll([Windows.Automation.TreeScope]::Children,
         [Windows.Automation.PropertyCondition]::new($ae::ClassNameProperty,'Chrome_WidgetWin_1'))
     foreach ($win in $wins) {
         try {
+            if ($OnlyProcess -and $win.Current.ProcessId -ne $OnlyProcess) { continue }
             if ((Get-Process -Id $win.Current.ProcessId).Path -ne [IO.Path]::GetFullPath($env:DALEPLAY_EXE)) { continue }
             $address = Find-Control $win $ae::AutomationIdProperty 'view_1012'
             if (!$address) { continue }
+            if (!$Marker) { return $win }
             $url = $address.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
             if ($url -eq $env:DALEPLAY_MARK -or $url -eq ('http://' + $env:DALEPLAY_MARK)) { return $win }
         } catch { continue }
@@ -64,10 +67,39 @@ function Get-DalePlayEntry {
     Find-Control (Get-ManagerDocument) $ae::NameProperty 'DalePlay Connector'
 }
 
-$window = Wait-Control { Find-BrowserWindow } 9000
+$tabClass = if ($env:DALEPLAY_PAGE -eq 'brave://extensions/') { 'BraveTab' } else { 'Tab' }
+function Get-TabIds {
+    $tabs = $window.FindAll($desc,[Windows.Automation.PropertyCondition]::new($ae::ClassNameProperty,$tabClass))
+    foreach ($tab in $tabs) { $tab.GetRuntimeId() -join '-' }
+}
+
+$window = Find-BrowserWindow
+if ($window) {
+    $pattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
+    if ($pattern.Current.WindowVisualState -eq [Windows.Automation.WindowVisualState]::Minimized) {
+        $pattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Normal)
+    }
+    $newTab = Find-Control $window $ae::ClassNameProperty 'TabStripControlButton'
+    if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'BraveNewTabButton' }
+    if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'NewTabButton' }
+    $old = @(Get-TabIds)
+    if (!$newTab -or !$old.Count) { throw 'No se encontro la barra de pestanas' }
+    Invoke-ControlButton $newTab
+    $created = Wait-Control {
+        $ids = @(Get-TabIds)
+        if ($ids.Count -ne $old.Count+1) { return }
+        $selected = Find-Control $window ([Windows.Automation.SelectionItemPattern]::IsSelectedProperty) $true
+        if ($selected -and $selected.Current.ClassName -eq $tabClass -and ($selected.GetRuntimeId() -join '-') -notin $old) { return $selected }
+    }
+} else {
+    if ($OnlyProcess) { throw 'No se reutilizo la ventana' }
+    $null = [Diagnostics.Process]::Start($env:DALEPLAY_EXE, "--force-renderer-accessibility http://$env:DALEPLAY_MARK")
+    $window = Wait-Control { Find-BrowserWindow -Marker } 9000
+}
 $handle = [IntPtr]$window.Current.NativeWindowHandle
 $bar = Find-Control $window $ae::AutomationIdProperty 'view_1012'
 $bar.SetFocus()
+if ($created -and !$created.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Cambio de pestana' }
 $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:DALEPLAY_PAGE)
 Start-Sleep -Milliseconds 240
 $null = [DalePlay.Window]::PostMessage($handle,256,13,0)

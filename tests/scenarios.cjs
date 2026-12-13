@@ -187,8 +187,8 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
       await page.addInitScript(index => {
         window.__TAURI__ = { core: { invoke: async (name, args) => {
           if (name === 'detected') return index ? ['Firefox'] : ['Chrome', 'Brave'];
-          if (name === 'profiles') return [['Default', 'Uno'], ['Profile 1', 'Dos']];
-          if (name === 'install' && args.name === 'Brave' && args.profile === 'Profile 1') return 'installed';
+          if (name === 'automatic_supported') return args.name === 'Brave';
+          if (name === 'install' && args.name === 'Brave' && !('profile' in args)) return 'installed';
           if (name === 'prepare') return args.name === 'Firefox' ? 'Firefox/manifest.json' : 'Chromium';
           throw new Error('Acción inesperada');
         } } };
@@ -199,16 +199,14 @@ module.exports = ({ root, url, openProfile, waitText, waitPlayback, command, set
       if (!i) {
         assert.ok(await page.isDisabled('#prepare'));
         await page.selectOption('#browser', 'Brave');
-        await page.waitForSelector('#profile');
-        assert.ok(await page.isDisabled('#install'));
-        await page.selectOption('#profile', 'Profile 1');
+        assert.equal(await page.locator('#profile').count(),0);
         await page.click('#install');
         await waitText(page, '#progress', 'DalePlay instalado');
       }
       await page.click('#prepare');
       await page.waitForSelector('#folder');
       assert.equal(await page.inputValue('#folder'), i ? 'Firefox/manifest.json' : 'Chromium');
-      await page.click('.close');
+      await page.click('#installer .close');
       await page.evaluate(() => { delete window.__TAURI__; });
       await page.selectOption('#server', { index: 1 });
       await page.setInputFiles('#file', { name: i + '.wav', mimeType: 'audio/wav', buffer: wav });

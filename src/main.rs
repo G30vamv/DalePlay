@@ -1,3 +1,5 @@
+mod diagnostics;
+mod report;
 use axum::{
     Router,
     extract::{
@@ -232,6 +234,7 @@ async fn main() -> std::io::Result<()> {
         .route("/", get(|| async { Html(include_str!("demo.html")) }))
         .route("/demo.wav", get(demo_audio))
         .route("/room", get(upgrade))
+        .route("/diagnostics", get(diagnostics::upgrade))
         .with_state({
             let rooms = Rooms::default();
             let cleanup = rooms.clone();

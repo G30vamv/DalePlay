@@ -1,6 +1,9 @@
 const demo = 'http://127.0.0.1:3190/';
 if (typeof importScripts === 'function') importScripts('media.js');
 const api = globalThis.browser ?? chrome;
+const browserFamily = navigator.brave ? 'Brave' : navigator.userAgent.includes('Edg/') ? 'Edge' :
+  navigator.userAgent.includes('Firefox/') ? 'Firefox' : navigator.userAgent.includes('OPR/') ? 'Opera' :
+  navigator.userAgent.includes('Vivaldi/') ? 'Vivaldi' : navigator.userAgent.includes('Chrome/') ? 'Chrome' : 'Chromium';
 let selected;
 const host = 'app.daleplay.connector';
 const home = 'https://daleplay-ny15.onrender.com/';
@@ -33,7 +36,7 @@ function send(link,state) {
   link.busy = true;
   link.sent = link.epoch;
   link.native.postMessage({...state, sample:++link.sample, epoch:link.epoch,
-    media:link.wire, site:link.site, page:link.pageUrl, code:link.code});
+    browser:browserFamily, media:link.wire, site:link.site, page:link.pageUrl, code:link.code});
 }
 function waitForPlayer(link,delay=300) {
   if (selected !== link) return;

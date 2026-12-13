@@ -100,3 +100,25 @@ pub async fn room_message(
     };
     sender.send(text.unwrap()).await.map_err(|_| ())
 }
+
+#[tauri::command]
+pub async fn send_report(report: serde_json::Value) -> Result<(), ()> {
+    if !crate::report::valid(&report) {
+        return Err(());
+    }
+    timeout(Duration::from_secs(15), async {
+        let (mut socket, _) = connect_async("wss://daleplay-ny15.onrender.com/diagnostics")
+            .await
+            .map_err(|_| ())?;
+        socket
+            .send(Message::Text(report.to_string().into()))
+            .await
+            .map_err(|_| ())?;
+        match socket.next().await {
+            Some(Ok(Message::Text(reply))) if reply == "ok" => Ok(()),
+            _ => Err(()),
+        }
+    })
+    .await
+    .map_err(|_| ())?
+}

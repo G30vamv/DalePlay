@@ -376,53 +376,23 @@ pub fn prepare(app: tauri::AppHandle, name: String) -> Result<String, ()> {
 }
 
 #[tauri::command]
-pub fn profiles(name: String) -> Vec<(String, String)> {
-    if !cfg!(windows) {
-        return Vec::new();
-    }
-    let relative = match name.as_str() {
-        "Brave" => "BraveSoftware/Brave-Browser",
-        "Chrome" => "Google/Chrome",
-        "Edge" => "Microsoft/Edge",
-        "Chromium" => "Chromium",
-        "Vivaldi" => "Vivaldi",
-        _ => return Vec::new(),
-    };
-    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
-        return Vec::new();
-    };
-    let root = PathBuf::from(local).join(relative).join("User Data");
-    let Some(state) = fs::read(root.join("Local State"))
-        .ok()
-        .and_then(|data| serde_json::from_slice::<serde_json::Value>(&data).ok())
-    else {
-        return Vec::new();
-    };
-    let Some(cache) = state["profile"]["info_cache"].as_object() else {
-        return Vec::new();
-    };
-    cache
-        .iter()
-        .filter(|(id, _)| {
-            let safe = id.as_str() == "Default"
-                || id
-                    .strip_prefix("Profile ")
-                    .is_some_and(|s| !s.is_empty() && s.bytes().all(|n| n.is_ascii_digit()));
-            safe && root.join(id).join("Preferences").is_file()
-        })
-        .map(|(id, info)| (id.clone(), info["name"].as_str().unwrap_or(id).to_string()))
-        .collect()
+pub fn automatic_supported(name: String) -> bool {
+    cfg!(windows)
+        && matches!(
+            name.as_str(),
+            "Chrome" | "Chromium" | "Brave" | "Edge" | "Vivaldi"
+        )
 }
 
 #[tauri::command]
-pub async fn install(app: tauri::AppHandle, name: String, profile: String) -> Result<String, ()> {
-    if !profiles(name.clone()).iter().any(|(id, _)| id == &profile) {
+pub async fn install(app: tauri::AppHandle, name: String) -> Result<String, ()> {
+    let browser = lookup(&name)?;
+    let program = executable(browser).ok_or(())?;
+    if !automatic_supported(name.clone()) {
         return Err(());
     }
-    let folder = prepare(app, name.clone())?;
+    let folder = prepare(app, name)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let browser = lookup(&name)?;
-        let program = executable(browser).ok_or(())?;
         let marker = format!(
             "127.0.0.1:0/daleplay-{:x}",
             std::time::SystemTime::now()
@@ -430,13 +400,6 @@ pub async fn install(app: tauri::AppHandle, name: String, profile: String) -> Re
                 .map_err(|_| ())?
                 .as_nanos()
         );
-        Command::new(&program)
-            .arg(format!("--profile-directory={profile}"))
-            .arg("--force-renderer-accessibility")
-            .arg("--new-window")
-            .arg(format!("http://{marker}"))
-            .spawn()
-            .map_err(|_| ())?;
         run_install(&program, browser.page, &marker, &folder)
     })
     .await
@@ -478,6 +441,16 @@ fn run_install(program: &Path, page: &str, marker: &str, folder: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn automatic_installation_only_for_supported_browsers() {
+        for name in ["Chrome", "Chromium", "Brave", "Vivaldi", "Edge"] {
+            assert!(automatic_supported(name.into()));
+        }
+        for name in ["Firefox", "Opera", "../Chrome"] {
+            assert!(!automatic_supported(name.into()));
+        }
+    }
     #[test]
     fn packages_are_separate_and_repeatable() {
         let root = std::env::temp_dir().join(format!(

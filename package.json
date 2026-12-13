@@ -1,10 +1,10 @@
 {
   "name": "daleplay-browser-tests",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "scripts": {
     "build:connector": "node scripts/connector.cjs",
-    "test": "node tests/layout.cjs && node tests/store.cjs && node tests/player.cjs && node tests/sync.cjs"
+    "test": "node tests/diagnostics.cjs && node tests/layout.cjs && node tests/store.cjs && node tests/player.cjs && node tests/sync.cjs"
   },
   "devDependencies": {
     "playwright": "1.65.1"

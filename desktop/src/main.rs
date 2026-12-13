@@ -3,6 +3,8 @@ use tauri::Manager;
 mod browsers;
 mod connector;
 mod transport;
+#[path = "../../src/report.rs"]
+mod report;
 
 #[tauri::command]
 fn connector_checked(result: String) {
@@ -41,13 +43,14 @@ fn main() {
             connector::connector_control,
             connector_checked,
             browsers::detected,
-            browsers::profiles,
+            browsers::automatic_supported,
             browsers::install,
             browsers::prepare,
             browsers::register_store,
             browsers::store_available,
             browsers::open_browser,
             room_checked,
+            transport::send_report,
             transport::open_room,
             transport::lookup_invitation,
             transport::room_message

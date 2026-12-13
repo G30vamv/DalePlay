@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DalePlay Connector",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Conecta el reproductor de la pestaña elegida con DalePlay en este equipo.",
   "permissions": [
     "activeTab",

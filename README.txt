@@ -20,7 +20,7 @@ incluidos esos que casi nadie conoce.
 ¿Hay alguna página que usas para ver videos con tus amigos?
 Cuéntame cuál es en la sección Issues de GitHub. ¡Me gustaría probarla!
 
-DalePlay 0.3.0 · candidata de escritorio
+DalePlay 0.3.1 · candidata de escritorio
 
 Esta versión reemplaza a la extensión independiente 0.2.1. Todos los
 participantes necesitan la aplicación nueva. Para sincronizar una pestaña
@@ -36,9 +36,12 @@ Primer uso en Windows x64
 1. Extrae el ZIP completo. Mantén DalePlay.exe y WebView2Loader.dll juntos.
    Abre la aplicación y pulsa «Instalar extensión». Elige tu navegador.
 2. Si ya instalaste Connector desde una tienda admitida por tu compilación,
-   pulsa «Vincular extensión de tienda». Reinicia el navegador si hace falta.
+   pulsa «Vincular extensión de tienda».
    Si no aparece el botón, comprueba que la compilación admite esa tienda.
-3. Para probar sin tienda, usa «Instalación manual». En Chromium activa el
+3. En Windows pulsa «Instalar automáticamente» con la ventana del perfil
+   deseado activa antes de volver a DalePlay. Deja libre la pestaña nueva.
+   El asistente activa el modo de desarrollador. Como alternativa, elige
+   «Instalación manual». En Chromium activa el
    modo desarrollador y carga la carpeta descomprimida que indica la app.
    Consérvala y mantén ese modo activo. En perfiles compatibles de Windows
    el asistente puede hacerlo con tu autorización. En Firefox de escritorio
@@ -58,6 +61,13 @@ Primer uso en Windows x64
    La recuperación depende de conservar los datos locales de la app.
 7. Para archivos locales basta con abrir una copia del mismo archivo en
    cada app. El modo local usa un servidor del mismo equipo en el puerto 3190.
+
+Diagnóstico opcional
+
+En cada equipo que participe en la prueba, quien quiera colaborar puede
+activar «Diagnóstico» y «Enviar errores automáticamente». La aplicación
+reintenta los envíos pendientes y permite desactivarlos desde ese panel.
+No hace falta enviar archivos. Consulta PRIVACIDAD.txt.
 
 Cambio de episodio
 

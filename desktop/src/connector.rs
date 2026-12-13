@@ -63,7 +63,7 @@ impl Link {
         }
         self.snapshot = Some(json!({"session":self.generation, "paused":packet["paused"],
             "position":packet["position"], "blocked":packet["blocked"]==true,"ad":packet["ad"]==true,
-            "site":packet["site"],"loading":packet["loading"]==true,"epoch":packet["epoch"],
+            "browser":packet["browser"],"site":packet["site"],"loading":packet["loading"]==true,"epoch":packet["epoch"],
             "media":packet["media"],"page":packet["page"],"code":packet["code"], "duration":packet["duration"], "seeking":packet["seeking"]==true,
             "sample":packet["sample"], "ack":packet["ack"], "localSeek":packet["localSeek"],
             "localToggle":packet["localToggle"]}));

@@ -7,7 +7,7 @@ $keys=@('Software\Google\Chrome\NativeMessagingHosts\app.daleplay.connector','So
 $current=[Microsoft.Win32.Registry]::CurrentUser
 foreach($key in $keys){ if ($current.OpenSubKey($key)) { throw 'Registro existente, se conserva.' } }
 $dir=(New-Item -ItemType Directory -Path ('target/installed-'+[guid]::NewGuid().ToString('N'))).FullName
-$profile=Join-Path $dir 'profile'
+$profile=Join-Path $dir 'BrowserTests/Chrome'
 $previous=$env:LOCALAPPDATA
 $exe = (node -p "require('playwright').chromium.executablePath()")
 $root=Join-Path $dir 'DalePlay/Connector'
@@ -26,12 +26,22 @@ try {
     $env:DALEPLAY_PAGE='chrome://extensions/'
     $x=$screen.WorkingArea.X+20
     $y=$screen.WorkingArea.Y+20
-    $proc=Start-Process -FilePath $exe -ArgumentList @("--user-data-dir=`"$profile`"",'--no-first-run','--no-default-browser-check','--mute-audio','--disable-gpu','--disable-background-networking','--force-renderer-accessibility',"--window-position=$x,$y",'--window-size=960,700','--new-window','http://127.0.0.1:0/daleplay-test') -PassThru -WindowStyle Normal
+    $proc=Start-Process -FilePath $exe -ArgumentList @("--user-data-dir=`"$profile`"",'--no-first-run','--no-default-browser-check','--mute-audio','--disable-gpu','--disable-background-networking',"--window-position=$x,$y",'--window-size=960,700','about:blank') -PassThru -WindowStyle Normal
     try {
-        $job=Start-ThreadJob -ScriptBlock {param($path) & $path} -ArgumentList (Resolve-Path desktop/src/install.ps1).Path
+        Start-Sleep -Milliseconds 1500
+        $proc.Refresh()
+        $original=$proc.MainWindowHandle
+        if (!$original.ToInt64()) {throw "Ventana ausente"}
+        $job=Start-ThreadJob -ScriptBlock {
+            param($path,$browserId)
+            $script=Get-Content -LiteralPath $path -Raw
+            & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -NonInteractive -Command "& { $script } -OnlyProcess $browserId"
+        } -ArgumentList (Resolve-Path desktop/src/install.ps1).Path,$proc.Id
         if (!(Wait-Job $job -Timeout $seconds)) { Stop-Job $job; throw 'Tiempo de instalación agotado' }
         $result=Receive-Job $job
         if ($result -ne 'installed'){ throw 'No se confirmó instalación' }
+        $proc.Refresh()
+        if ($proc.MainWindowHandle -ne $original) { throw "Cambio de ventana" }
         Start-Sleep -Milliseconds 400
     } finally {
         $proc.Refresh()

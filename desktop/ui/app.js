@@ -68,7 +68,10 @@ async function followEpisode(room,message) {
       if (session!==room || room.token!==data || browserSource!==adapter) return;
       room.target=target;
     } catch {
-      if (session===room) statusText('Abre el mismo episodio que el anfitrión.');
+      if (session===room) {
+        window.syncDiagnostics?.record('episode');
+        statusText('Abre el mismo episodio que el anfitrión.');
+      }
       return;
     }
   }
@@ -343,7 +346,18 @@ function connect(room) {
     if (session !== room || room.socket !== socket) return;
     send({ type: room.host ? (room.key ? 'resume' : 'create') : 'join',
       media:room.scope, code: room.code, key: room.key, playback: playback() });
-    room.ping = setInterval(() => { send({ type: "ping" }); if (Date.now() - (room.saved || 0) > 60000) remember(room); }, 15000);
+    function ping() {
+      if (browserSource && window.syncDiagnostics?.enabled()) {
+        room.probe = performance.now();
+        room.nonce = Math.floor(room.probe) >>> 0;
+        send({type:'probe',nonce:room.nonce});
+      } else send({type:'ping'});
+    }
+    room.ping = setInterval(() => {
+      ping();
+      if (Date.now() - (room.saved || 0) > 60000) remember(room);
+    },15000);
+    room.measure = ping;
   };
   socket.onmessage = ({ data }) => {
     if (session !== room || room.socket !== socket) return;
@@ -357,7 +371,12 @@ function connect(room) {
       clearTimeout(room.linkTimer);
       if (room.copyRequested) showLink(room, room.home + '#s=' + room.invite.token);
       room.copyRequested = false;
+    } else if (message.type === 'pong' && message.nonce === room.nonce && room.probe != null) {
+      room.rtt = Math.min(60000,Math.round(performance.now()-room.probe));
+      room.probe = null;
+      if (room.rtt > 1500) window.syncDiagnostics?.record('latency');
     } else if (message.type === 'joined') {
+      if (browserSource && window.syncDiagnostics?.enabled()) room.measure();
       room.attempt = 0;
       room.key = message.key;
       if (room.host) {
@@ -396,6 +415,7 @@ function connect(room) {
   };
   socket.onclose = () => {
     if (session !== room || room.socket !== socket) return;
+    window.syncDiagnostics?.record('disconnect');
     clearInterval(room.ping);
     room.shared = false;
     if (!room.host) applyControl({ paused: true });

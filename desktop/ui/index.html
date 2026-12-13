@@ -4,19 +4,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DalePlay</title>
 <link rel="stylesheet" href="style.css">
+<script defer src="diagnostics.js"></script>
 <script defer src="app.js"></script>
 <script defer src="browser.js"></script>
 <header><h1><span class="mark" aria-hidden="true"></span>DalePlay</h1>
 <strong id="status" role="status">Elige qué reproducir</strong>
+<button id="report-settings" hidden>Diagnóstico</button>
 <button id="setup" hidden>Instalar extensión</button></header>
+<dialog id="diagnostics" aria-labelledby="diagnostic-title">
+  <form method="dialog"><button aria-label="Cerrar" class="close">×</button></form>
+  <h2 id="diagnostic-title">Diagnóstico opcional</h2>
+  <p>Ayuda a corregir fallos de sincronización en salas por Internet. Solo se envían el sitio reconocido, el tipo de error, la versión de DalePlay, el navegador, el desfase y la latencia.</p>
+  <p>Sin enlaces, títulos ni códigos de sala. Render recibe los informes y puede procesar tu IP. Si falla el envío, DalePlay lo reintenta durante 24 horas.</p>
+  <label class="switch"><span>Enviar errores automáticamente</span><input type="checkbox" role="switch" id="reports-on"></label>
+  <p id="report-status" role="status"></p>
+  <p>Al desactivar el envío se eliminan los informes pendientes de este equipo.</p>
+</dialog>
 <dialog id="installer" aria-labelledby="install-title">
   <form method="dialog"><button aria-label="Cerrar" class="close">×</button></form>
   <h2 id="install-title">DalePlay en el navegador</h2>
   <p id="detected"></p>
   <label>¿En qué navegador quieres usar DalePlay?<select id="browser"></select></label>
-  <label id="profile-label" hidden>Perfil existente<select id="profile"></select></label>
   <p id="steps"></p>
-  <button id="install" hidden>Activar modo de desarrollador e instalar</button>
+  <button id="install" hidden>Instalar automáticamente</button>
   <button id="register" hidden>Vincular extensión de tienda</button>
   <button id="prepare">Instalación manual</button>
   <div id="location" hidden>

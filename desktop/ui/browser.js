@@ -5,12 +5,10 @@
   const choice = get('browser');
   let browsers = [];
   const progress = text => { get('progress').textContent = text; };
-  const profile = get('profile');
   let generation = 0;
   async function select() {
     const revision = ++generation;
-    get('profile-label').hidden = get('install').hidden = true;
-    profile.replaceChildren();
+    get('install').hidden = true;
     get('prepare').textContent = 'Instalación manual';
     const name = choice.value;
     get('register').hidden = true;
@@ -27,31 +25,24 @@
       : 'En Extensiones activa el modo de desarrollador, pulsa «Cargar descomprimida» y selecciona la carpeta preparada. El navegador requiere tu confirmación.';
     progress('');
     if (!browsers.includes(name) || firefox) return;
-    const profiles = await invoke('profiles', { name }).catch(() => []);
-    if (revision !== generation || !profiles.length) return;
-    if (profiles.length > 1) profile.add(new Option('Selecciona tu perfil', ''));
-    for (const [id, label] of profiles) profile.add(new Option(label === id ? id : label + ' · ' + id, id));
-    get('install').disabled = !profile.value;
-    get('profile-label').hidden = get('install').hidden = false;
-    get('steps').textContent = 'DalePlay instalará la app y el conector para tu usuario de Windows. Se abrirá ' + name + ' en tu perfil y se mantendrá activo el modo de desarrollador. Desactiva la extensión anterior antes de usar Connector.';
+    const automatic = await invoke('automatic_supported', { name }).catch(() => false);
+    if (revision !== generation || !automatic) return;
+    get('install').hidden = false;
+    get('steps').textContent = 'DalePlay usará el perfil de la última ventana activa de ' + name + ' y abrirá una pestaña para instalar el conector. Si el navegador está cerrado, lo abrirá. El modo de desarrollador quedará activo en ese perfil.';
   }
-  profile.onchange = () => {
-    get('install').disabled = !profile.value;
-    progress('');
-  };
   get('install').onclick = async () => {
-    if (!choice.value || !profile.value) return;
-    const controls = [choice, profile, get('install'), get('register'), get('prepare'), get('installer').querySelector('.close')];
+    if (!choice.value) return;
+    const controls = [choice, get('install'), get('register'), get('prepare'), get('installer').querySelector('.close')];
     for (const control of controls) control.disabled = true;
     get('installer').oncancel = event => event.preventDefault();
     progress('Instalando en ' + choice.value + '…');
     try {
-      const result = await invoke('install', { name: choice.value, profile: profile.value });
+      const result = await invoke('install', { name: choice.value });
       progress(result === 'installed'
         ? 'DalePlay instalado. Ya puedes abrir un video en este perfil.'
         : 'DalePlay Connector ya figura en este perfil. Comprueba que esté habilitado.');
     } catch {
-      progress('No se pudo verificar la instalación. Atiende cualquier aviso del navegador y vuelve a intentarlo. Si hace falta reiniciar, guarda tus pestañas y ciérralo primero. Comprueba el modo de desarrollador si decides cancelar.');
+      progress('No se pudo verificar la instalación. Atiende cualquier aviso del navegador y vuelve a intentarlo.');
     } finally {
       for (const control of controls) control.disabled = false;
       get('installer').oncancel = null;
@@ -90,7 +81,8 @@
     const name = choice.value;
     if (!name) return;
     ++generation;
-    get('install').hidden = get('profile-label').hidden = true;
+    progress('');
+    get('install').hidden = true;
     choice.disabled = get('prepare').disabled = true;
     try {
       get('folder').value = await invoke('prepare', { name });
