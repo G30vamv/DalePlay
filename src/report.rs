@@ -6,7 +6,7 @@ pub fn valid(data: &Value) -> bool {
         return false;
     };
     fields.len() == 7
-        && data["version"] == "0.3.1"
+        && matches!(data["version"].as_str(), Some("0.3.1" | "0.3.2"))
         && matches!(
             data["site"].as_str(),
             Some(
@@ -70,7 +70,11 @@ mod tests {
     fn rejects_unexpected_data() {
         let report = serde_json::json!({"version":"0.3.1","id":"a".repeat(32),"browser":"Brave","site":"demo","error":"seek","drift_ms":2300,"rtt_ms":null});
         assert!(valid(&report));
+        let mut current = report.clone();
+        current["version"] = "0.3.2".into();
+        assert!(valid(&current));
         for (field, value) in [
+            ("version", "0.3.3"),
             ("site", "https://example.org/private"),
             ("code", "123"),
             ("error", "raw message"),

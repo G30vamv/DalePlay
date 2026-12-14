@@ -11,15 +11,17 @@ button:hover{filter:brightness(1.12)}button:focus-visible{outline:2px solid #84e
 #connect,#open{background:linear-gradient(#83f1b8,#4fda96);color:#08271b}
 #site{background:linear-gradient(#e0e8e8,#b3c3c3);color:#10211e}
 button:disabled{opacity:.55}
+#status[data-connected="true"]{color:#83f1b8;font-weight:650}
 </style>
 <h1><img width="30" height="30" src="32.png" alt="">DalePlay <span>Connector</span></h1>
 <p id="status" role="status">Abre el video y conecta esta pestaña con la aplicación.</p>
 <button id="open" hidden>Abrir invitación</button>
 <p>La app recibe la dirección filtrada y el estado del reproductor. En sala, quien tenga el control puede abrir otro video del mismo sitio para todos.</p>
+<p id="why" hidden>Para conectar reproductores incrustados sin pedir acceso en cada sitio, permite el acceso a todos los sitios una vez. Puedes revocarlo desde el navegador.</p>
+<button id="all" hidden>Permitir todos los sitios y conectar</button>
 <button id="connect">Conectar pestaña</button>
-<button id="site" hidden>Permitir cambios de episodio en este sitio</button>
-<p id="why" hidden>Si el video está incrustado, permite su sitio. El acceso a todos los sitios es opcional.</p>
-<div id="origins"></div>
-<button id="all" hidden>Permitir reproductores en todos los sitios</button>
+<details id="limited" hidden><summary>Permisos por sitio</summary>
+<button id="site" hidden>Permitir este sitio</button>
+<div id="origins"></div></details>
 <script src="media.js"></script><script src="popup.js"></script>
 </html>

@@ -1,5 +1,14 @@
 (() => {
   const room = window.browserRoom;
+  const indicator = document.getElementById('tab-state');
+  function connection(kind, message) {
+    if (indicator.textContent === message) return;
+    indicator.hidden = false;
+    indicator.dataset.state = kind;
+    indicator.textContent = message;
+  }
+  connection('off','Sin pestaña conectada · Abre un video y pulsa «Conectar pestaña» en la extensión.');
+  let confirmedSession;
   const panel = document.createElement('section');
   panel.id = 'preview';
   panel.hidden = true;
@@ -29,7 +38,7 @@
         change.position <= (state.duration ?? 604800)) queued.position = change.position;
     if (!Object.keys(queued).length) queued = null;
   }
-  let mismatch, started;
+  let mismatch, started, advancing;
   function checkSync(paused, position) {
     const drift = state.position - position;
     const error = state.paused !== paused ? (paused ? 'pause' : 'play') :
@@ -73,6 +82,8 @@
   };
   panel.querySelector('#detach').onclick = cancel;
   function reset() {
+    confirmedSession = null;
+    advancing = null;
     mismatch = null;
     panel.hidden = true;
     state = pending = queued = request = lastReport = held = null;
@@ -81,19 +92,31 @@
   }
   function update(next) {
     if (state && state.session !== next?.session) reset();
-    if (!next) return;
+    if (!next) {
+      connection('off','Sin pestaña conectada · Abre un video y pulsa «Conectar pestaña» en la extensión.');
+      return;
+    }
     if (!state) {
-      if (!room.attach({ read, apply, follow, cancel, navigate, browser:next.browser, page:next.page, site:next.site }, next.media, next.code)) return;
+      if (!room.attach({ read, apply, follow, cancel, navigate, browser:next.browser, page:next.page, site:next.site }, next.media, next.code)) {
+        connection('error','Termina la sesión actual para conectar la pestaña.');
+        return;
+      }
       input.value = '';
       panel.hidden = false;
     }
     let previous = state;
     state = next;
+    connection('on', '✓ Pestaña conectada' + (next.browser ? ' · ' + next.browser : '') +
+      (next.loading ? ' · Buscando el siguiente video…' : ''));
     if (previous && (previous.epoch !== next.epoch || previous.loading !== next.loading || previous.media !== next.media)) {
       mismatch = null;
       pending = request = lastReport = held = null;
       if (queued?.action !== "navigate") queued = null;
       if (!next.loading || !previous.loading) room.updateEpisode(next);
+      if (advancing && !next.loading) {
+        if (next.page === advancing && next.paused && !closing) apply({paused:false});
+        advancing = null;
+      }
       previous = null;
     }
     const confirmed = pending && next.ack === pending.id;
@@ -104,6 +127,9 @@
         pending.position != null ? next.position - pending.position : 0);
     }
     if (confirmed) pending = null;
+    if (!closing && !pending && !queued && !advancing && next.nextPage && room.advance(next.nextPage)) {
+      advancing = next.nextPage;
+    }
     if (request && request.until <= now()) request = null;
     if (!closing && !next.loading && previous && previous.sample !== next.sample) {
       if (room.isGuest()) {
@@ -135,6 +161,10 @@
     polling = true;
     try {
       update(await invoke(null));
+      if (state && !closing && confirmedSession !== state.session) {
+        await invoke({session:state.session,action:'ready'});
+        confirmedSession = state.session;
+      }
       if (state && (closing || (!state.ad && !pending && queued)) && pending?.action !== "detach") {
         const command = { session: state.session, id: ++serial, action: closing ? 'detach' : 'sync', ...queued };
         queued = null;
@@ -143,6 +173,7 @@
       }
     } catch {
       window.syncDiagnostics?.record('connector');
+      connection('error','No se pudo contactar con el conector. Cierra otras copias de DalePlay y vuelve a conectar.');
       status.textContent = 'No se pudo consultar el conector.';
     } finally { polling = false; }
   }, 70);

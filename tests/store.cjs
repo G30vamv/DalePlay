@@ -60,6 +60,39 @@ async function main() {
     assert.equal(await worker.evaluate(()=>Boolean(selected)),false);
     assert.deepEqual(await worker.evaluate(async()=>(await chrome.permissions.getAll()).origins),[]);
     console.log('PASS cuatro manifiestos, iconos, ID local, panel Chromium limpio y acceso denegado');
+    const popup = await ctx.newPage();
+    await popup.addInitScript(()=>{
+      let connected=false;
+      window.browser={
+        tabs:{query:async()=>[{id:1,url:'https://'+(location.hash.slice(1)||'a')+'.test/movie'}]},
+        action:{getTitle:async()=> 'DalePlay Connector'},
+        scripting:{executeScript:async()=>[]},
+        runtime:{sendMessage:async({type})=>{
+          if(type==='toggle') connected=!connected;
+          return {connected};
+        }},
+        permissions:{
+          contains:async()=>localStorage.granted==='yes',
+          request:async({origins})=>{
+            if(origins.length!==2) throw Error();
+            localStorage.requests=Number(localStorage.requests||0)+1;
+            localStorage.granted='yes';
+            return true;
+          }
+        }
+      };
+    });
+    const url = new URL('popup.html',worker.url()).href;
+    await popup.goto(url);
+    await popup.click('#all',{timeout:3000});
+    await popup.waitForFunction(()=>document.querySelector('#connect').textContent==='Desconectar pestaña');
+    await popup.goto(url+'#b');
+    await popup.reload();
+    await popup.click('#connect');
+    await popup.waitForFunction(()=>document.querySelector('#connect').textContent==='Desconectar pestaña');
+    assert.equal(await popup.isVisible('#all'),false);
+    assert.equal(await popup.evaluate(()=>localStorage.requests),'1');
+    console.log('PASS permiso general simulado una sola vez en dos sitios');
   } finally {await ctx.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

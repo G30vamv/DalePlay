@@ -215,6 +215,12 @@ function applyControl({ paused, position }) {
 // La app mantiene el único transporte de sala, sea cual sea el reproductor.
 window.browserRoom = {
   updateEpisode,
+  advance(page) {
+    if (!session?.host || !session.key || !browserSource?.site || browserSource.loading ||
+        !window.inviteTools.episodePage(page)) return false;
+    browserSource.navigate(page);
+    return true;
+  },
   attach(adapter, identity, code) {
     if (session || browserSource || (source && !media && !video.error)) return false;
     adapter.previous = { media, title: el('title').textContent, server: el('server').selectedIndex };

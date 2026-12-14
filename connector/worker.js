@@ -12,6 +12,8 @@ function indicate(tabId, text, title) {
   api.action.setTitle({ tabId, title }).catch(() => {});
 }
 function release(link) {
+  clearTimeout(link.endTimer);
+  link.endTimer = link.nextPage = null;
   clearTimeout(link.retry);
   clearTimeout(link.pulse);
   link.epoch++;
@@ -24,6 +26,7 @@ function disconnect(reason = 'Conectar con DalePlay', badge = '') {
   const previous = selected;
   selected = null;
   if (!previous) return;
+  clearTimeout(previous.timeout);
   release(previous);
   previous.native?.disconnect();
   indicate(previous.tabId, badge, reason);
@@ -36,11 +39,46 @@ function send(link,state) {
   link.busy = true;
   link.sent = link.epoch;
   link.native.postMessage({...state, sample:++link.sample, epoch:link.epoch,
+    nextPage:state.ended && !state.loading && !state.ad ? link.nextPage : null,
     browser:browserFamily, media:link.wire, site:link.site, page:link.pageUrl, code:link.code});
+}
+// Only inspect links. Do not click arbitrary controls or invent episode URLs.
+function episodeLinks() {
+  const label = /^(?:siguiente (?:episodio|cap[ií]tulo)|(?:episodio|cap[ií]tulo) siguiente|next episode|pr[oó]ximo (?:episodio|cap[ií]tulo))$/i;
+  return [...document.querySelectorAll('a[href],link[rel~="next"][href]')]
+    .filter(a => a.relList.contains('next') || [a.title,a.getAttribute('aria-label'),a.textContent]
+      .some(text => label.test(text?.trim())))
+    .map(a => a.href).slice(0,20);
+}
+function watchEnd(link,state) {
+  if (!state.ended || state.ad || state.seeking || !link.site) {
+    clearTimeout(link.endTimer);
+    link.endTimer = link.nextPage = null;
+    return;
+  }
+  if (link.endTimer) return;
+  const epoch = link.epoch;
+  // Give the site's own autoplay priority.
+  const timer = link.endTimer = setTimeout(async () => {
+    try {
+      const [frame] = await api.scripting.executeScript({target:{tabId:link.tabId},func:episodeLinks});
+      const tab = await api.tabs.get(link.tabId);
+      if (!valid(link,epoch) || link.endTimer!==timer || !tab.url || canonical(tab.url)!==link.media) return;
+      const links = new Set(frame.result.filter(url => episodePage(url) &&
+        new URL(url).origin===link.origin && canonical(url)!==link.media));
+      if (links.size===1) link.nextPage = [...links][0];
+    } catch { /* Leave the site's own navigation in control. */ }
+  },1500);
 }
 function waitForPlayer(link,delay=300) {
   if (selected !== link) return;
-  if (!link.last) return disconnect('Inicia el video o permite el reproductor incrustado.', '!');
+  if (!link.last) {
+    if (Date.now()-link.started > 6500) return disconnect('No se encontró el video. Inicia la reproducción y permite el sitio del reproductor.', '!');
+    release(link);
+    indicate(link.tabId,'…','Buscando el video. Inicia la reproducción si está detenido.');
+    link.retry = setTimeout(()=>scan(link),700);
+    return;
+  }
   release(link);
   link.queued = null;
   indicate(link.tabId,'…','Esperando el siguiente video en este sitio');
@@ -65,6 +103,7 @@ async function scan(link) {
     });
     if (!valid(link,epoch)) return;
     const best = frames.filter(f=>f.result>0).sort((a,b)=>b.result-a.result)[0];
+    if (!frames.length && !link.last) return disconnect('Sin acceso al video. Revisa los permisos de la extensión.', '!');
     if (!best || !Number.isInteger(best.frameId)) return waitForPlayer(link,1200);
     const current = await api.tabs.get(link.tabId);
     if (!valid(link,epoch)) return;
@@ -79,6 +118,7 @@ async function scan(link) {
     if (!result?.result) return waitForPlayer(link,1000);
     link.retry=setTimeout(()=>{if(valid(link,epoch)&&!link.page)waitForPlayer(link);},2000);
   } catch {
+    if (valid(link,epoch) && !link.last) return disconnect('No se pudo acceder al reproductor. Revisa los permisos y vuelve a conectar.', '!');
     if (valid(link,epoch)) waitForPlayer(link,1500);
   }
 }
@@ -86,7 +126,7 @@ async function toggle(tab) {
   const same = selected?.tabId === tab.id;
   disconnect();
   if (same) return;
-  const link = selected = {tabId:tab.id,epoch:1,sample:0};
+  const link = selected = {tabId:tab.id,epoch:1,sample:0,started:Date.now()};
   indicate(tab.id,'…','Buscando reproductor');
   try {
     link.origin = new URL(tab.url).origin;
@@ -112,7 +152,8 @@ async function toggle(tab) {
 }
 api.runtime.onMessage.addListener((msg,sender,reply)=>{
   if (!msg || !Number.isInteger(msg.tabId) || sender.url!==api.runtime.getURL('popup.html')) return;
-  if (msg.type==='status') reply({connected:selected?.tabId===msg.tabId && Boolean(selected?.native)});
+  if (msg.type==='status') reply({active:selected?.tabId===msg.tabId,
+    connected:selected?.tabId===msg.tabId && Boolean(selected.confirmed && selected.page)});
   else if (msg.type==='toggle') {
     api.tabs.get(msg.tabId).then(toggle).then(()=>reply({}),()=>reply({error:true}));
     return true;
@@ -139,14 +180,26 @@ async function navigate(link,page) {
   } catch { if (selected===link) indicate(link.tabId,'!','Abre el mismo video que el anfitrión'); }
 }
 function connectNative(link) {
+  indicate(link.tabId,'…','Video encontrado. Esperando confirmación de DalePlay…');
+  link.timeout=setTimeout(()=>{
+    if (selected===link && !link.confirmed) disconnect('La app no confirmó la conexión. Cierra otras copias de DalePlay y vuelve a conectar.', '!');
+  },12000);
   const native = link.native = api.runtime.connectNative(host);
   native.onDisconnect.addListener(()=>{
     const failed = Boolean(api.runtime.lastError);
-    if (selected===link) disconnect(failed?'Comprueba la instalación de DalePlay':'DalePlay se cerró','!');
+    if (selected===link) disconnect(failed || !link.confirmed
+      ? 'No se pudo iniciar el conector. Abre DalePlay y reinstala la extensión desde la app.'
+      : 'Se perdió la conexión con DalePlay. Vuelve a conectar la pestaña.','!');
   });
   native.onMessage.addListener(command=>{
     if (selected!==link) return;
     link.busy=false;
+    if (command.connected && link.page && link.sent===link.epoch && link.confirmed!==link.epoch) {
+      link.confirmed=link.epoch;
+      clearTimeout(link.timeout);
+      api.storage.session.remove('invite:'+link.tabId);
+      indicate(link.tabId,'ON','Pestaña conectada a DalePlay.');
+    }
     if (command.action==='detach') return disconnect();
     if (command.action==='navigate') navigate(link,command.page);
     if (link.page && link.sent===link.epoch && !link.queued) {
@@ -172,14 +225,9 @@ api.runtime.onConnect.addListener(page=>{
   page.onDisconnect.addListener(()=>{
     if (selected===link && link.page===page) waitForPlayer(link);
   });
-  let first=true;
   page.onMessage.addListener(state=>{
     if (selected!==link || link.page!==page || state?.v!==1) return;
-    if (first) {
-      api.storage.session.remove('invite:'+link.tabId);
-      indicate(link.tabId,'ON','Desconectar de DalePlay');
-      first=false;
-    }
+    watchEnd(link,state);
     link.last=state;
     send(link,state);
   });

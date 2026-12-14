@@ -204,7 +204,7 @@ fn extract(root: &Path, firefox: bool) -> io::Result<PathBuf> {
     let directory = root
         .join(if firefox { "Firefox" } else { "Connector" })
         .join(env!("CARGO_PKG_VERSION"))
-        .join("native-v1");
+        .join("native-v3");
     fs::create_dir_all(&directory)?;
     for (name, content) in files {
         let file = directory.join(name);
@@ -251,10 +251,12 @@ fn register_connector(browser: &str) -> io::Result<()> {
     let app = root.join("DalePlay.exe");
     if program != app {
         #[cfg(windows)]
-        fs::copy(
-            program.with_file_name("WebView2Loader.dll"),
-            root.join("WebView2Loader.dll"),
-        )?;
+        if program.with_file_name("WebView2Loader.dll").is_file() {
+            fs::copy(
+                program.with_file_name("WebView2Loader.dll"),
+                root.join("WebView2Loader.dll"),
+            )?;
+        }
         fs::copy(&program, &app)?;
     }
     let host = root.join("DalePlayHost.exe");

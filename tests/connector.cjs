@@ -200,9 +200,9 @@ async function checkRoom() {
       peer.page = ctx.pages()[0];
       if (online || episodes) {
         await peer.page.route('https://watch.test/**', r => r.fulfill({contentType:'text/html',
-          body:'<iframe width="800" height="450" src="https://embed.test/"></iframe>'}));
+          body:'<iframe allow="autoplay" width="800" height="450" src="https://embed.test/"></iframe>'}));
         await peer.page.route('https://embed.test/**', r => r.fulfill({contentType:'text/html',
-          body:'<iframe width="720" height="400" src="https://player.test/"></iframe>'}));
+          body:'<iframe allow="autoplay" width="720" height="400" src="https://player.test/"></iframe>'}));
         await peer.page.route('https://player.test/**', r => r.fulfill({contentType:'text/html',
           body:'<audio controls src="data:audio/wav;base64,' + wav + '"></audio>'}));
       }
@@ -233,6 +233,8 @@ async function checkRoom() {
         await toggle(tab);
       }, base);
       await wait('entrada', () => peer.code, online ? 7500 : 4000);
+      await wait('confirmación de la app',()=>peer.worker.evaluate(async()=>Boolean(selected?.confirmed) &&
+        await chrome.action.getBadgeText({tabId:selected.tabId})==='ON'));
       if (code) assert.ok(peer.code === peers[0].code);
     }
     const [host, first, second] = peers;
@@ -290,9 +292,23 @@ async function checkRoom() {
       await root(second).goto('https://watch.test/movie/episode-5');
       await check(4,46);
       assert.ok(root(host).url().endsWith('episode-4'));
+      await root(host).evaluate(()=>{
+        document.body.insertAdjacentHTML('beforeend',
+          '<a href="/movie/episode-5">Siguiente episodio</a><a rel="next" href="https://example.org/out">Externo</a>');
+      });
+      await host.page.evaluate(async()=>{
+        const a=document.querySelector('audio');
+        a.muted=true;
+        a.currentTime=a.duration-.3;
+        await a.play();
+      });
+      await wait('avance sin intervención',()=>peers.every(p=>root(p).url().endsWith('/episode-5')),5500);
+      await wait('reproducción automática',async()=> (await Promise.all(peers.map(p=>
+        root(p).frame({url:'https://player.test/'})?.evaluate(()=>document.querySelector('audio')?.paused===false)
+      ))).every(Boolean),3500);
       await root(host).goto('https://embed.test/');
       await wait('salida por cambio de dominio',()=>host.worker.evaluate(()=>!selected));
-      console.log('PASS misma sala y tres apps · navegación completa, avance automático SPA, invitado, otro reproductor, bloqueo, cambio de dominio');
+      console.log('PASS tres apps · navegación, avance SPA y por enlace, reproducción, invitado, reemplazo, bloqueo, dominio');
       return;
     }
     await host.page.evaluate(() => document.querySelector('audio').play());
@@ -343,7 +359,7 @@ async function checkRoom() {
     assert.ok((await snapshots()).every(s=>!s.paused && s.counts.pause===1));
     console.log('PASS tres apps nativas · sala, reproducción, pausa, saltos, bloqueo, desbloqueo y reconexión');
   } catch (error) {
-    for (const p of peers) console.error('Estado', await workerStatus(p.ctx), Boolean(p.code), [...p.checks],
+    for (const p of peers) console.error('Estado', await workerStatus(p.ctx),await p.worker.evaluate(()=>{const s=selected?.last;return [s?.paused,s?.blocked,s?.position,s?.ack,selected?.epoch] }).catch(()=>null), Boolean(p.code), [...p.checks],
       await p.page?.evaluate(() => [document.querySelector('audio')?.currentTime, window.counts]).catch(() => null));
     throw error;
   } finally {

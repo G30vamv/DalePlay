@@ -36,6 +36,8 @@ const {pathToFileURL} = require('node:url');
       }
     }
     await check('inicio');
+    await page.waitForSelector('#tab-state[data-state="off"]');
+    assert.ok(await page.isDisabled('#create'));
     await page.click('#choose-browser');
     await page.click('#guide-install');
     await page.selectOption('#browser','Chrome');
@@ -51,6 +53,8 @@ const {pathToFileURL} = require('node:url');
     await page.evaluate(()=>{window.testState={session:1,sample:1,media:'sha256:'+'a'.repeat(64),site:'sha256:'+'b'.repeat(64),paused:true,position:25,duration:90};});
     await page.waitForSelector('#preview');
     await check('navegador');
+    assert.equal(await page.getAttribute('#tab-state','data-state'),'on');
+    assert.ok(await page.isEnabled('#create'));
     await page.click('#report-settings');
     assert.equal(await page.isChecked('#reports-on'),false);
     await page.evaluate(()=>{

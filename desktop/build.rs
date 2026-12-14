@@ -39,6 +39,25 @@ fn main() {
                 home.to_string_lossy()
             ));
         }
+        if target.ends_with("-windows-gnullvm") {
+            // Native Messaging starts the host outside the portable app directory.
+            let linker = std::env::var("RUSTC_LINKER").unwrap_or_else(|_| "clang".into());
+            let result = std::process::Command::new(linker)
+                .arg("--print-file-name=libunwind.a")
+                .output()
+                .expect("LLVM-MinGW");
+            let path = std::path::PathBuf::from(String::from_utf8(result.stdout).unwrap().trim());
+            assert!(
+                result.status.success() && path.is_absolute() && path.is_file(),
+                "Falta libunwind.a"
+            );
+            let dir = path.parent().unwrap().display();
+            println!("cargo:rustc-link-search=native={dir}");
+            println!("cargo:rustc-link-lib=static=unwind");
+            rustc
+                .arg(format!("-Lnative={dir}"))
+                .args(["-l", "static=unwind"]);
+        }
         if let Ok(linker) = std::env::var("RUSTC_LINKER") {
             rustc.arg("-C").arg(format!("linker={linker}"));
         }

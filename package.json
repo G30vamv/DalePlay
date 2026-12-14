@@ -1,6 +1,6 @@
 {
   "name": "daleplay-browser-tests",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "scripts": {
     "build:connector": "node scripts/connector.cjs",

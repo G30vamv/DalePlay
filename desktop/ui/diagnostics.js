@@ -55,7 +55,7 @@
     if (at - (recent[tag] || 0) < 300000) return;
     recent = Object.fromEntries(Object.entries(recent).filter(([,t]) => at - t < 300000));
     recent[tag] = at;
-    const report = {id:crypto.randomUUID().replaceAll('-',''), version:'0.3.1',site,browser,error,
+    const report = {id:crypto.randomUUID().replaceAll('-',''), version:'0.3.2',site,browser,error,
       drift_ms:Math.max(-600000,Math.min(600000,Math.round(drift * 1000))),
       rtt_ms:session.rtt ?? null};
     queue.push({at,report});

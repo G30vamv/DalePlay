@@ -7,10 +7,13 @@
   const status = text => get('status').textContent = text;
   const connect = get('connect');
   async function refresh() {
-    const {connected} = await request('status');
-    connect.textContent = connected ? 'Desconectar pestaña' : 'Conectar pestaña';
+    const {connected,active=connected} = await request('status');
+    const full = await api.permissions.contains({origins});
+    connect.textContent = connected ? 'Desconectar pestaña' : active ? 'Cancelar conexión' : full ? 'Conectar pestaña' : 'Conectar con acceso limitado';
     const title = await api.action.getTitle({tabId:tab.id});
-    if (title !== "DalePlay Connector") status(title);
+    get('status').dataset.connected = String(connected);
+    status(connected ? '✓ Pestaña conectada. Ahora puedes crear una sala o unirte desde DalePlay.' :
+      title === 'DalePlay Connector' ? 'Abre el video y conecta esta pestaña.' : title);
     get('origins').replaceChildren();
     const all = get('all');
     const site = get('site');
@@ -20,12 +23,19 @@
     site.onclick = async () => {
       const granted = await api.permissions.request(permission);
       await refresh();
-      if (!granted) status('El navegador podría pedir acceso otra vez al cambiar de episodio.');
+      if (!granted) status('Se mantiene el acceso limitado.');
     };
-    all.hidden = await api.permissions.contains({origins});
-    get("why").hidden = all.hidden;
-    if (all.hidden) return;
-    all.onclick = async () => { await api.permissions.request({origins}); await refresh(); };
+    all.hidden = get('why').hidden = full || active;
+    get('limited').hidden = full;
+    if (full) return;
+    all.onclick = async () => {
+      all.disabled = true;
+      try {
+        if (await api.permissions.request({origins})) await connect.onclick();
+        else status('Se mantiene el acceso limitado.');
+      } catch { status('El navegador no concedió el permiso.'); }
+      finally { all.disabled = false; }
+    };
     const frames = await api.scripting.executeScript({
       target:{tabId:tab.id,allFrames:true},
       func:()=>[...document.querySelectorAll('iframe[src]')].filter(f=>f.clientWidth && f.clientHeight).map(f=>{ try {return new URL(f.src).origin;} catch {return null;} }).filter(Boolean)
@@ -49,7 +59,7 @@
     try {
       if ((await request("toggle"))?.error) throw Error();
       await refresh();
-      for (const ms of [600,1800,4500,8000]) setTimeout(refresh,ms);
+      for (const ms of [350,900,1800,4500,8000,13000]) setTimeout(refresh,ms);
     } catch { status("No se pudo conectar. Reabre el panel y comprueba la app."); }
     finally { connect.disabled = false; }
   };

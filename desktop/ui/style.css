@@ -26,6 +26,9 @@ p{color:#b3c6c0;line-height:1.5;overflow-wrap:anywhere;font-size:14px}
 video{width:100%;min-height:285px;height:calc(100vh - 188px);flex:1;background:#030706}
 .sidebar,dialog{padding:22px}
 .sidebar{display:flex;flex-direction:column}
+#tab-state{font-size:13px;line-height:1.4;padding:9px 12px;margin:0 0 12px;border-radius:10px;background:#1b302c;color:var(--silver)}
+#tab-state[data-state="on"]{color:var(--mint);border:1px solid #34785a}
+#tab-state[data-state="error"]{color:#ffd499;background:#382c20}
 .sidebar h2,dialog h2{margin-bottom:20px}
 label,legend{display:block;font-size:13px;color:var(--silver);font-weight:550;overflow-wrap:anywhere}
 button,input,select,.file{width:100%;border-radius:11px;min-height:40px;padding:10px 12px;border:1px solid #3a514b;font:inherit}

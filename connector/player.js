@@ -71,7 +71,7 @@
     }
     if (!player.paused) blocked = false;
     lastContent = { v: 1, paused: player.paused && !(player.seeking && resumeAfterSeek),
-      position: player.currentTime, blocked, seeking: Boolean(player.seeking),
+      position: player.currentTime, blocked, seeking: Boolean(player.seeking), ended: player.ended === true,
       duration: Number.isFinite(player.duration) ? player.duration : null,
       sample: ++sample, ack, localSeek, localToggle };
     port.postMessage(lastContent);

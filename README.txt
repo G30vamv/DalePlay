@@ -20,7 +20,7 @@ incluidos esos que casi nadie conoce.
 ¿Hay alguna página que usas para ver videos con tus amigos?
 Cuéntame cuál es en la sección Issues de GitHub. ¡Me gustaría probarla!
 
-DalePlay 0.3.1 · candidata de escritorio
+DalePlay 0.3.2 · versión de escritorio
 
 Esta versión reemplaza a la extensión independiente 0.2.1. Todos los
 participantes necesitan la aplicación nueva. Para sincronizar una pestaña
@@ -73,10 +73,13 @@ Cambio de episodio
 
 Mantén la misma pestaña conectada. Si el sitio cambia al siguiente video
 o alguien con permiso elige otro, los demás siguen la dirección pública
-del video en el mismo sitio. DalePlay no pulsa «Siguiente» por su cuenta.
+del video en el mismo sitio. Si al finalizar el sitio no avanza y hay un
+enlace público inequívoco al siguiente episodio, la app del anfitrión lo
+abre e intenta reproducirlo. El navegador puede bloquear la reproducción.
 El anfitrión puede reservarse los cambios con «Solo controla el anfitrión».
-El permiso para este sitio ayuda a conservar el acceso al navegar. Si
-cambia el proveedor incrustado, permite el nuevo origen desde el panel.
+«Permitir todos los sitios y conectar» concede acceso una vez para los
+reproductores incrustados. Es opcional y revocable desde el navegador.
+También puedes limitarlo a sitios concretos en el panel.
 La sala se conserva mientras vuelve a aparecer un reproductor compatible.
 Si el sitio no ofrece una dirección pública única, abre el mismo episodio
 manualmente en cada equipo. No se copian URLs privadas de reproducción.

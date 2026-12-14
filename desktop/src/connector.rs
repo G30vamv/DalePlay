@@ -4,6 +4,8 @@ use tauri::State;
 
 #[derive(Default)]
 pub struct Link {
+    unavailable: bool,
+    ready: bool,
     snapshot: Option<Value>,
     pending: Option<Value>,
     generation: u64,
@@ -63,18 +65,28 @@ impl Link {
         }
         self.snapshot = Some(json!({"session":self.generation, "paused":packet["paused"],
             "position":packet["position"], "blocked":packet["blocked"]==true,"ad":packet["ad"]==true,
+            "nextPage":packet["nextPage"].as_str().filter(|s| s.len() <= 2450),
             "browser":packet["browser"],"site":packet["site"],"loading":packet["loading"]==true,"epoch":packet["epoch"],
             "media":packet["media"],"page":packet["page"],"code":packet["code"], "duration":packet["duration"], "seeking":packet["seeking"]==true,
             "sample":packet["sample"], "ack":packet["ack"], "localSeek":packet["localSeek"],
             "localToggle":packet["localToggle"]}));
-        Ok(self
+        let mut reply = self
             .pending
             .take()
-            .unwrap_or_else(|| json!({"v":1,"action":"idle"})))
+            .unwrap_or_else(|| json!({"v":1,"action":"idle"}));
+        reply["connected"] = self.ready.into();
+        Ok(reply)
     }
 
     fn control(&mut self, input: Value) -> Result<Value, &'static str> {
+        if self.unavailable {
+            return Err("Conector no disponible.");
+        }
         if !input.is_null() {
+            if input["action"] == "ready" && self.snapshot.is_some() && input["session"] == self.generation {
+                self.ready = true;
+                return Ok(Value::Null);
+            }
             if self.snapshot.is_none()
                 || input["session"] != self.generation
                 || self.pending.is_some()
@@ -206,14 +218,16 @@ pub fn listen(app: tauri::AppHandle) -> bool {
         pipe.write_all(&data).await
     }
     let Some(name) = preview_pipe::name() else {
+        app.state::<Connector>().0.lock().unwrap().unavailable = true;
         return false;
     };
     tauri::async_runtime::spawn(async move {
+        let state = app.state::<Connector>();
         #[cfg(windows)]
         let Ok(mut pipe) = create_pipe(name) else {
+            state.0.lock().unwrap().unavailable = true;
             return;
         };
-        let state = app.state::<Connector>();
         #[cfg(unix)]
         let Some((_lock, listener)) = (|| {
             let lock = std::fs::File::create(name.with_extension("lock")).ok()?;
@@ -223,6 +237,7 @@ pub fn listen(app: tauri::AppHandle) -> bool {
             }
             Some((lock, tokio::net::UnixListener::bind(name).ok()?))
         })() else {
+            state.0.lock().unwrap().unavailable = true;
             return;
         };
         loop {
@@ -242,6 +257,7 @@ pub fn listen(app: tauri::AppHandle) -> bool {
             {
                 let mut link = state.0.lock().unwrap();
                 link.snapshot = None;
+                link.ready = false;
                 link.pending = None;
             }
             #[cfg(windows)]
@@ -249,6 +265,7 @@ pub fn listen(app: tauri::AppHandle) -> bool {
                 break;
             }
         }
+        state.0.lock().unwrap().unavailable = true;
     });
     true
 }
@@ -268,7 +285,11 @@ mod tests {
             .exchange(json!({"v":1,"position":-1,"paused":true}))
             .is_err());
         assert!(link.control(json!({"session":0,"action":"play"})).is_err());
-        assert_eq!(link.exchange(sample.clone()).unwrap()["action"], "idle");
+        let first = link.exchange(sample.clone()).unwrap();
+        assert_eq!(first["action"], "idle");
+        assert_eq!(first["connected"], false);
+        assert!(link.control(json!({"session":5,"action":"ready"})).is_err());
+        link.control(json!({"session":0,"action":"ready"})).unwrap();
         for request in [
             json!({"session":5,"action":"pause"}),
             json!({"session":0,"action":"script"}),
@@ -280,7 +301,9 @@ mod tests {
             .unwrap();
         assert!(link.exchange(sample.clone()).is_err());
         sample["sample"] = json!(2);
-        assert_eq!(link.exchange(sample.clone()).unwrap()["position"], 37);
+        let second = link.exchange(sample.clone()).unwrap();
+        assert_eq!(second["position"], 37);
+        assert_eq!(second["connected"], true);
         sample["sample"] = json!(3);
         assert_eq!(link.exchange(sample.clone()).unwrap()["action"], "idle");
         link.control(json!({"session":0,"action":"sync","id":1,"position":10,"paused":false}))
