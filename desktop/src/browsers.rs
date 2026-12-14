@@ -250,7 +250,7 @@ fn register_connector(browser: &str) -> io::Result<()> {
     let program = std::env::current_exe()?;
     let app = root.join("DalePlay.exe");
     if program != app {
-        #[cfg(windows)]
+        #[cfg(all(windows, not(target_env = "msvc")))]
         if program.with_file_name("WebView2Loader.dll").is_file() {
             fs::copy(
                 program.with_file_name("WebView2Loader.dll"),

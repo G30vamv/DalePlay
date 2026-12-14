@@ -33,7 +33,8 @@ https://github.com/G30vamv/DalePlay
 
 Primer uso en Windows x64
 
-1. Extrae el ZIP completo. Mantén DalePlay.exe y WebView2Loader.dll juntos.
+1. Descarga el ejecutable de Windows x64. No necesitas descargar DLL.
+   Si usas una compilación alternativa en ZIP, extrae todos sus archivos.
    Abre la aplicación y pulsa «Instalar extensión». Elige tu navegador.
 2. Si ya instalaste Connector desde una tienda admitida por tu compilación,
    pulsa «Vincular extensión de tienda».

@@ -16,9 +16,6 @@ try {
             $data=[IO.File]::ReadAllBytes($file.FullName)
             foreach ($encoding in [Text.Encoding]::UTF8,[Text.Encoding]::Unicode) {
                 $text=$encoding.GetString($data)
-                if ($file.Extension -eq '.exe' -and $text.Contains('libunwind.dll')) {
-                    throw 'La app o su conector requiere libunwind.dll. Recompila con enlace estático.'
-                }
                 if ($text -match '(?i)[a-z]:[\\/]+Users[\\/]+|/(Users|home)/[^/]+/' -or ($env:USERNAME -and $env:USERNAME.Length -ge 5 -and $text.Contains($env:USERNAME))) {
                     throw "Ruta o usuario local en $($file.Name)"
                 }
@@ -46,10 +43,10 @@ try {
     if ($WithWindows) {
         $folder=(New-Item -ItemType Directory -Path "$tmp/windows").FullName
         Copy-Item desktop/target/release/daleplay-desktop.exe "$folder/DalePlay.exe"
-        if (Test-Path desktop/target/release/WebView2Loader.dll) {
+        $imports=node scripts/windows-imports.cjs "$folder/DalePlay.exe"
+        if ($LASTEXITCODE) {throw 'No se pudo validar la aplicación de Windows y el auxiliar'}
+        if ($imports -contains 'webview2loader.dll') {
             Copy-Item desktop/target/release/WebView2Loader.dll $folder
-        } elseif ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$folder/DalePlay.exe")) -match 'WebView2Loader\.dll') {
-            throw 'El ejecutable requiere WebView2Loader.dll y no se encontró en la carpeta de compilación.'
         }
         $archives+=Write-DalePlayArchive "DalePlay-$version-Windows-x64" $folder
     }

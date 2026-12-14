@@ -2,6 +2,10 @@ DalePlay 0.3.2 · compilación y revisión
 
 Requisitos
 Node.js 24, Rust estable, dependencias de Tauri 2 y WebView2 en Windows.
+Para publicar un único ejecutable de Windows x64, compila con Rust MSVC.
+El cargador de WebView2 se enlaza estáticamente. La versión LLVM-MinGW
+requiere distribuir el ZIP con el cargador incluido. En ambos casos se
+necesita el entorno de ejecución WebView2 en el equipo.
 En la raíz del repositorio, con PowerShell 7 y la plataforma de destino,
 ejecuta los siguientes comandos en orden.
 
