@@ -39,6 +39,10 @@ fn main() {
                 home.to_string_lossy()
             ));
         }
+        if target.ends_with("-windows-msvc") {
+            // The helper is compiled directly, outside Tauri's static VC runtime setup.
+            rustc.args(["-C", "target-feature=+crt-static"]);
+        }
         if target.ends_with("-windows-gnullvm") {
             // Native Messaging starts the host outside the portable app directory.
             let linker = std::env::var("RUSTC_LINKER").unwrap_or_else(|_| "clang".into());

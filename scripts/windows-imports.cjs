@@ -28,6 +28,8 @@ function inspect(base) {
   }
   assert.ok(names.has('kernel32.dll'));
   assert.ok(!names.has('libunwind.dll'),'Recompila con libunwind estática');
+  assert.ok(![...names].some(name=>/^(vcruntime|msvcp)\d/.test(name)),
+    'Recompila con el entorno de Visual C++ estático');
   return names;
 }
 const app = inspect(0);
