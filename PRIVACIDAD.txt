@@ -1,5 +1,5 @@
 DalePlay y DalePlay Connector · Política de privacidad
-13 de diciembre de 2026 · versión 0.3.2
+13 de diciembre de 2026 · versión 0.3.3
 
 DalePlay sincroniza controles entre personas que reproducen el mismo
 contenido. No requiere una cuenta de DalePlay ni recibe el audio, el video,

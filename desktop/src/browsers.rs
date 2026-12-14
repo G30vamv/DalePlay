@@ -325,33 +325,74 @@ fn register_connector(browser: &str) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-fn register_manifest(browser: &str, manifest: &Path) -> io::Result<()> {
-    use std::os::windows::process::CommandExt;
+fn manifest_key(browser: &str) -> io::Result<String> {
     let vendor = match browser {
         "Firefox" => "Mozilla",
         "Edge" => r"Microsoft\Edge",
-        "Chromium" => r"Google\Chrome",
-        "Brave" => r"BraveSoftware\Brave-Browser",
+        // Brave reads the Chrome and Chromium host registries on Windows.
+        "Brave" | "Chromium" | "Chrome" | "Opera" | "Opera GX" => r"Google\Chrome",
         "Vivaldi" => "Vivaldi",
-        "Chrome" | "Opera" | "Opera GX" => r"Google\Chrome",
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
-    let reg = PathBuf::from(std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?)
-        .join("System32/reg.exe");
-    let key = format!(r"HKCU\Software\{vendor}\NativeMessagingHosts\app.daleplay.connector");
-    let status = Command::new(reg)
-        .args(["add", &key, "/ve", "/t", "REG_SZ", "/d"])
-        .arg(manifest)
-        .arg("/f")
-        .creation_flags(0x08000000)
-        .output()?;
-    if !status.status.success() {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            String::from_utf8_lossy(&status.stderr).into_owned(),
-        ));
+    Ok(format!(
+        r"Software\{vendor}\NativeMessagingHosts\app.daleplay.connector"
+    ))
+}
+
+#[cfg(windows)]
+fn register_manifest(browser: &str, manifest: &Path) -> io::Result<()> {
+    let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    let (key, _) = user.create_subkey(manifest_key(browser)?)?;
+    key.set_value("", &manifest.as_os_str().to_owned())
+}
+
+#[cfg(windows)]
+const LEGACY_BRAVE: &str =
+    r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\app.daleplay.connector";
+
+#[cfg(windows)]
+fn migrate_brave(user: &winreg::RegKey, root: &Path) -> io::Result<bool> {
+    use std::ffi::OsString;
+    let manifest = root.join("native.json");
+    let old = match user.open_subkey(LEGACY_BRAVE) {
+        Ok(old) => old,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    if old.get_value::<OsString, _>("")? != manifest.as_os_str() || !manifest.is_file() {
+        return Ok(false);
     }
-    Ok(())
+    let dest = manifest_key("Brave")?;
+    match user.open_subkey(&dest) {
+        Ok(key) => match key.get_value::<OsString, _>("") {
+            Ok(_) => return Ok(false), // Never overwrite an existing registration at startup.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e),
+    }
+    let host = root.join("DalePlayHost.exe");
+    let data: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    if !host.is_file()
+        || data["path"].as_str().map(Path::new) != Some(host.as_path())
+        || data["name"] != "app.daleplay.connector"
+        || data["type"] != "stdio"
+        || data["allowed_origins"] != serde_json::json!(crate::connector::preview_pipe::origins())
+    {
+        return Ok(false);
+    }
+    user.create_subkey(dest)?
+        .0
+        .set_value("", &manifest.into_os_string())?;
+    Ok(true)
+}
+
+#[cfg(windows)]
+pub fn repair_brave() -> io::Result<bool> {
+    let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    let root = crate::connector::preview_pipe::folder().ok_or(io::ErrorKind::NotFound)?;
+    migrate_brave(&user, &root)
 }
 
 #[cfg(all(windows, debug_assertions))]
@@ -443,6 +484,57 @@ fn run_install(program: &Path, page: &str, marker: &str, folder: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn brave_registration_and_upgrade() {
+        let dest = manifest_key("Brave").unwrap();
+        assert_eq!(
+            dest,
+            r"Software\Google\Chrome\NativeMessagingHosts\app.daleplay.connector"
+        );
+        let id = format!(
+            "DalePlayTest-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let root = std::env::temp_dir().join(&id);
+        fs::create_dir(&root).unwrap();
+        let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+        let path = format!(r"Software\{id}");
+        let (test, _) = user.create_subkey(&path).unwrap();
+        assert!(!migrate_brave(&test, &root).unwrap());
+        let file = root.join("native.json");
+        let host = root.join("DalePlayHost.exe");
+        let legacy = test.create_subkey(LEGACY_BRAVE).unwrap().0;
+        legacy
+            .set_value("", &file.clone().into_os_string())
+            .unwrap();
+        assert!(!migrate_brave(&test, &root).unwrap());
+        fs::write(&host, []).unwrap();
+        fs::write(
+            &file,
+            serde_json::json!({"path":host,"name":"app.daleplay.connector",
+            "type":"stdio","allowed_origins":crate::connector::preview_pipe::origins()})
+            .to_string(),
+        )
+        .unwrap();
+        assert!(migrate_brave(&test, &root).unwrap());
+        assert!(!migrate_brave(&test, &root).unwrap());
+        let key = test.create_subkey(dest).unwrap().0;
+        assert_eq!(
+            key.get_value::<std::ffi::OsString, _>("").unwrap(),
+            file.as_os_str()
+        );
+        key.set_value("", &"other").unwrap();
+        assert!(!migrate_brave(&test, &root).unwrap());
+        assert_eq!(key.get_value::<String, _>("").unwrap(), "other");
+        drop((key, legacy, test));
+        user.delete_subkey_all(path).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
     #[cfg(windows)]
     #[test]
     fn automatic_installation_only_for_supported_browsers() {

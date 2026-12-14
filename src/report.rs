@@ -6,7 +6,7 @@ pub fn valid(data: &Value) -> bool {
         return false;
     };
     fields.len() == 7
-        && matches!(data["version"].as_str(), Some("0.3.1" | "0.3.2"))
+        && matches!(data["version"].as_str(), Some("0.3.1" | "0.3.2" | "0.3.3"))
         && matches!(
             data["site"].as_str(),
             Some(
@@ -73,8 +73,10 @@ mod tests {
         let mut current = report.clone();
         current["version"] = "0.3.2".into();
         assert!(valid(&current));
+        current["version"] = "0.3.3".into();
+        assert!(valid(&current));
         for (field, value) in [
-            ("version", "0.3.3"),
+            ("version", "0.3.4"),
             ("site", "https://example.org/private"),
             ("code", "123"),
             ("error", "raw message"),

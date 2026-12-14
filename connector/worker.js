@@ -186,10 +186,16 @@ function connectNative(link) {
   },12000);
   const native = link.native = api.runtime.connectNative(host);
   native.onDisconnect.addListener(()=>{
-    const failed = Boolean(api.runtime.lastError);
-    if (selected===link) disconnect(failed || !link.confirmed
-      ? 'No se pudo iniciar el conector. Abre DalePlay y reinstala la extensión desde la app.'
-      : 'Se perdió la conexión con DalePlay. Vuelve a conectar la pestaña.','!');
+    const error = api.runtime.lastError?.message || '';
+    if (selected!==link) return;
+    if (/host not found|no such native application/i.test(error)) {
+      return disconnect('El navegador no encuentra el conector. Abre DalePlay y vuelve a vincular este navegador desde «Instalar extensión».','!');
+    }
+    if (/forbidden|not allowed/i.test(error)) {
+      return disconnect('Este conector no está autorizado. Usa la extensión incluida con tu versión de DalePlay.','!');
+    }
+    disconnect(link.confirmed ? 'Se perdió la conexión con DalePlay. Vuelve a conectar la pestaña.'
+      : 'El conector no respondió. Comprueba que solo haya una app abierta y desconecta otras pestañas de DalePlay.','!');
   });
   native.onMessage.addListener(command=>{
     if (selected!==link) return;

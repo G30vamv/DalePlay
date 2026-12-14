@@ -1,4 +1,4 @@
-DalePlay 0.3.2 · compilación y revisión
+DalePlay 0.3.3 · compilación y revisión
 
 Requisitos
 Node.js 24, Rust estable, dependencias de Tauri 2 y WebView2 en Windows.

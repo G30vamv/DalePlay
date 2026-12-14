@@ -1,6 +1,6 @@
 {
   "productName": "DalePlay",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "identifier": "app.daleplay.desktop",
   "build": { "frontendDist": "ui" },
   "app": {

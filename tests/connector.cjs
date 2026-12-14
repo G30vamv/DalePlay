@@ -13,6 +13,8 @@ assert.equal(dir, path.resolve('target', name));
 const extension = path.join(dir, 'connector');
 const manifest = path.join(dir, 'host.json');
 const binary = path.resolve('desktop/target/debug');
+const browserOptions = process.env.DALEPLAY_TEST_BRAVE ?
+  {executablePath:process.env.DALEPLAY_TEST_BRAVE} : {channel:'chromium'};
 const home = 'http://127.0.0.1:3192/';
 
 function prepare() {
@@ -75,7 +77,7 @@ async function check(start) {
     DALEPLAY_PREVIEW_TEST: start, WEBVIEW2_USER_DATA_FOLDER: path.join(dir,'webview-'+start),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--disable-gpu --disable-background-networking' };
   const ctx = await chromium.launchPersistentContext(path.join(dir, start), {
-    env, channel:'chromium', headless:true,
+    env, ...browserOptions, headless:true,
     args:['--disable-gpu','--disable-background-networking','--mute-audio',
       '--disable-extensions-except='+extension, '--load-extension='+extension]
   });
@@ -124,7 +126,7 @@ async function check(start) {
       fs.mkdirSync('target/store-art',{recursive:true});
       await page.screenshot({path:'target/store-art/demo.png'});
     }
-    await panel.getByRole('button',{name:'Conectar pestaña',exact:true}).click({timeout:2500});
+    await panel.click('#connect',{timeout:2500});
     await panel.getByRole('button',{name:'Desconectar pestaña'}).waitFor({timeout:2500});
     await page.waitForFunction(() => {
       const media = document.querySelector('video,audio');
@@ -141,7 +143,7 @@ async function check(start) {
       ['play','pause','play','pause']);
     assert.equal(await page.evaluate(() => window.events.filter(e => e==='seeked').length),3);
     await panel.getByRole('button',{name:'Desconectar pestaña'}).click({timeout:2500});
-    await panel.getByRole('button',{name:'Conectar pestaña',exact:true}).waitFor({timeout:2000});
+    await panel.getByRole('button',{name:/^Conectar (pestaña|con acceso limitado)$/}).waitFor({timeout:2000});
     assert.equal(await worker.evaluate(() => Boolean(selected)),false);
     console.log('PASS',start,'· navegador ↔ WebView · 12 s, play, pausa, 37 s, 51 s, play, pausa y desconexión sin ecos');
   } catch (error) {
@@ -190,7 +192,7 @@ async function checkRoom() {
         DALEPLAY_PREVIEW_TEST: 'warm', WEBVIEW2_USER_DATA_FOLDER: path.join(dir, 'webview-room-' + i),
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--disable-gpu --disable-background-networking' };
       const ctx = await chromium.launchPersistentContext(path.join(dir, 'room-' + i), {
-        env, channel: 'chromium', headless: true, args: ['--disable-gpu', '--disable-background-networking',
+        env, ...browserOptions, headless: true, args: ['--disable-gpu', '--disable-background-networking',
           '--mute-audio', '--disable-extensions-except=' + extension, '--load-extension=' + extension]
       });
       const peer = { ctx, env, checks: new Set() };

@@ -1,3 +1,4 @@
+param([switch]$Brave)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Se requiere Windows' }
 $root = Split-Path $PSScriptRoot
@@ -9,7 +10,16 @@ try {
     node tests/connector.cjs prepare $dir.FullName $id
     if ($LASTEXITCODE) { throw 'Falló la preparación' }
     $manifest = Join-Path $dir.FullName 'host.json'
-    foreach ($vendor in  'Google\Chrome','Chromium','Mozilla') {
+    $vendors = @('Google\Chrome','Chromium','Mozilla')
+    if ($Brave) {
+        $vendors = @('Google\Chrome')
+        $exe = @($env:ProgramFiles,${env:ProgramFiles(x86)},$env:LOCALAPPDATA) | ForEach-Object {
+            Join-Path $_ 'BraveSoftware/Brave-Browser/Application/brave.exe'
+        } | Where-Object {Test-Path $_} | Select-Object -First 1
+        if (!$exe) {throw 'No se encontró Brave'}
+        $env:DALEPLAY_TEST_BRAVE=$exe
+    }
+    foreach ($vendor in $vendors) {
         $path = "Software\$vendor\NativeMessagingHosts\$id"
         $current = [Microsoft.Win32.Registry]::CurrentUser
         if ($current.OpenSubKey($path)) { throw 'Registro ya existente' }
@@ -20,6 +30,7 @@ try {
     node tests/connector.cjs test $dir.FullName $id
     if ($LASTEXITCODE) { throw 'Falló la prueba local' }
 } finally {
+    if ($Brave) { $env:DALEPLAY_TEST_BRAVE=$null }
     foreach ($path in $registered) {
         $entry=$current.OpenSubKey($path)
         if (!$entry) {continue}

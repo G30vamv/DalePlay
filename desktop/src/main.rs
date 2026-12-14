@@ -86,6 +86,10 @@ fn main() {
             }
         })
         .setup(|app| {
+            #[cfg(windows)]
+            if !std::env::args().any(|arg| arg == "--seconds") {
+                let _ = browsers::repair_brave();
+            }
             connector::listen(app.handle().clone());
             let window = app.get_webview_window("main").unwrap();
             let mut args = std::env::args();

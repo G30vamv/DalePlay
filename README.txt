@@ -20,7 +20,7 @@ incluidos esos que casi nadie conoce.
 ¿Hay alguna página que usas para ver videos con tus amigos?
 Cuéntame cuál es en la sección Issues de GitHub. ¡Me gustaría probarla!
 
-DalePlay 0.3.2 · versión de escritorio
+DalePlay 0.3.3 · versión de escritorio
 
 Esta versión reemplaza a la extensión independiente 0.2.1. Todos los
 participantes necesitan la aplicación nueva. Para sincronizar una pestaña
@@ -30,6 +30,11 @@ cierra sus salas y crea una nueva. No se importan las claves antiguas.
 Descargas y código
 https://github.com/G30vamv/DalePlay/releases
 https://github.com/G30vamv/DalePlay
+
+Brave en Windows
+Si instalaste el conector de 0.3.2, abre primero la app 0.3.3. DalePlay
+repara el registro de Brave de tu usuario al arrancar. Prueba a conectar
+la pestaña de nuevo. No necesitas cambiar de perfil.
 
 Primer uso en Windows x64
 

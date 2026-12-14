@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "daleplay-desktop"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "futures-util",
  "rustls",
@@ -515,6 +515,7 @@ dependencies = [
  "tauri-build",
  "tokio",
  "tokio-tungstenite",
+ "winreg",
 ]
 
 [[package]]

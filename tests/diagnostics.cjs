@@ -24,7 +24,7 @@ async function main(){
       server.stdout.on('data',data=>output+=data);
       await once(server.stdout,'data',{signal:AbortSignal.timeout(5000)});
     }
-    const report={id:randomUUID().replaceAll('-',''),version:'0.3.2',site:'demo',browser:'Chromium',error:'drift',drift_ms:2345,rtt_ms:123};
+    const report={id:randomUUID().replaceAll('-',''),version:'0.3.3',site:'demo',browser:'Chromium',error:'drift',drift_ms:2345,rtt_ms:123};
     assert.equal(await send(report),'ok');
     assert.equal(await send(report),'ok');
     if(server){
