@@ -35,8 +35,6 @@ $env:DALEPLAY_PAGE="${scheme}://extensions/"
 $dir=(New-Item -ItemType Directory -Path ('target/browser-install-'+[guid]::NewGuid().ToString('N'))).FullName
 $profile=Join-Path $dir 'profile'
 $env:DALEPLAY_DIR=Join-Path $dir 'extension'
-$env:DALEPLAY_MARK='127.0.0.1:0/daleplay-'+[guid]::NewGuid().ToString('N')
-$env:DALEPLAY_TEST_PROFILE=$profile
 node scripts/connector.cjs $env:DALEPLAY_DIR
 if ($LASTEXITCODE) {throw 'Error de preparación'}
 $x=$screen.WorkingArea.X+20
@@ -107,7 +105,7 @@ foreach ($expected in $passes) {
         Write-Output $_.Exception.Message
         if ($env:GITHUB_ACTIONS -eq 'true' -and $win) {
             $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) |
-                Where-Object { $_.Current.Name -match 'developer|unpacked|new tab|menu|extension|DalePlay|welcome|accept|continue|skip|start|agree' -or $_.Current.ControlType.ProgrammaticName -match 'Document|CheckBox' -or ($_.GetCurrentPropertyValue($ae::IsTogglePatternAvailableProperty)) } |
+                Where-Object { $_.Current.Name -match 'developer|unpacked|new tab|menu|extension|DalePlay|welcome|accept|continue|skip|start|agree|gx|setup|next|ok|later' -or $_.Current.ControlType.ProgrammaticName -match 'Document|CheckBox|Dialog' -or ($_.GetCurrentPropertyValue($ae::IsTogglePatternAvailableProperty)) } |
                 Select-Object -First 40 | ForEach-Object { Write-Output "UI $($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
         }
         throw

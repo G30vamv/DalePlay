@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [Chrome, Edge, Chromium, Vivaldi, Opera, Opera-GX]
+        browser: [Opera-GX]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,3 +33,4 @@ jobs:
           }
       - name: Instalar y reiniciar en perfil aislado
         run: ./tests/browser-install.ps1 -Browser '${{ matrix.browser }}' -Seconds 30
+

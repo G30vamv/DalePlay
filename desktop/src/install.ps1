@@ -143,15 +143,11 @@ if ($window) {
     }
     $gx = $env:DALEPLAY_PAGE -eq 'opera://extensions/' -and (Find-Control $window $ae::ClassNameProperty 'GxAddTabButton')
     if ($gx) {
-        # GX may reuse Speed Dial instead of exposing a new selected UIA tab.
-        # Only proceed when the selected window exposes the extensions manager.
-        if ($windows.Count -ne 1) { return 'ambiguous' }
-        $argsForTab = $env:DALEPLAY_PAGE
-        if ($OnlyProcess) {
-            if (!$env:DALEPLAY_TEST_PROFILE) { throw 'Sin perfil aislado' }
-            $argsForTab = '--user-data-dir="' + $env:DALEPLAY_TEST_PROFILE + '" ' + $argsForTab
-        }
-        $null = [Diagnostics.Process]::Start($env:DALEPLAY_EXE, $argsForTab)
+        # Use the manager button in the selected GX window, without changing a tab's URL.
+        $extensions = Find-Control $window $ae::AutomationIdProperty 'view_1074'
+        if (!$extensions -or $extensions.Current.ClassName -ne 'SidebarItemViewGx' -or
+            $extensions.Current.Name -notin 'Extensions','Extensiones') { throw 'Activa Extensiones en la barra lateral de Opera GX' }
+        Invoke-ControlButton $extensions
         $null = Wait-Control { Get-ManagerDocument } 8500
     } else {
         $newTab = Find-Control $window $ae::ClassNameProperty 'TabStripControlButton'
