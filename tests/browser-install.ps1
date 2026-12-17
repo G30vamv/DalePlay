@@ -39,7 +39,8 @@ node scripts/connector.cjs $env:DALEPLAY_DIR
 if ($LASTEXITCODE) {throw 'Error de preparación'}
 $x=$screen.WorkingArea.X+20
 $y=$screen.WorkingArea.Y+20
-foreach ($expected in 'installed','existing') {
+$passes=if ($Browser -eq 'Opera-GX') { 'startup','installed','existing' } else { 'installed','existing' }
+foreach ($expected in $passes) {
     $extra=if ($Browser -eq 'Edge') { '--force-device-scale-factor=0.75' } else { '--disable-background-mode' }
     $proc=Start-Process -FilePath $exe -ArgumentList @("--user-data-dir=`"$profile`"",$extra,'--no-first-run','--no-default-browser-check','--mute-audio','--disable-gpu','--disable-background-networking','--force-renderer-accessibility',"--window-position=$x,$y",'--window-size=1360,860','about:blank') -PassThru -WindowStyle Normal
     try {
@@ -56,6 +57,10 @@ foreach ($expected in 'installed','existing') {
             $original=$proc.MainWindowHandle
         } until ($original.ToInt64() -or $timer.Elapsed.TotalSeconds -gt 12)
         if (!$original.ToInt64()) {throw "Ventana ausente"}
+        if ($expected -eq 'startup') {
+            Start-Sleep -Seconds 4
+            continue
+        }
         Start-Sleep -Milliseconds 1600
         if ($env:GITHUB_ACTIONS -eq 'true') {
             Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -100,7 +105,7 @@ foreach ($expected in 'installed','existing') {
         if ($env:GITHUB_ACTIONS -eq 'true' -and $win) {
             $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) |
                 Where-Object { $_.Current.Name -match 'developer|unpacked|new tab|menu|extension|DalePlay|welcome|accept|continue|skip|start|agree' -or $_.Current.ControlType.ProgrammaticName -match 'Document|CheckBox' -or ($_.GetCurrentPropertyValue($ae::IsTogglePatternAvailableProperty)) } |
-                Select-Object -First 40 | ForEach-Object { Write-Output "UI $($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
+                Select-Object -First 40 | ForEach-Object { Write-Output "UI $($_.Current.ControlType.ProgrammaticName) $($_.GetCurrentPropertyValue($ae::AriaPropertiesProperty)) $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
         }
         throw
     } finally {

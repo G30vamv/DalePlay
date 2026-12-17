@@ -65,14 +65,18 @@ function Find-BrowserWindow([switch]$Marker) {
     }
 }
 function Get-DevSwitch {
-    $wrapper = Find-Control (Get-ManagerDocument) $ae::AutomationIdProperty 'devMode'
-    if (!$wrapper) {
+    $doc = Get-ManagerDocument
+    $wrapper = Find-Control $doc $ae::AutomationIdProperty 'devMode'
+    if (!$wrapper -and $env:DALEPLAY_PAGE -eq 'edge://extensions/') {
+        $wrapper = Find-Control $doc $ae::AutomationIdProperty 'dev-switch'
+    }
+    if (!$wrapper -and $env:DALEPLAY_PAGE -ne 'edge://extensions/') {
         foreach ($label in 'Developer mode','Modo de desarrollador') {
             $wrapper = Find-Control (Get-ManagerDocument) $ae::NameProperty $label
             if ($wrapper) { break }
         }
     }
-    if (!$wrapper -and $env:DALEPLAY_PAGE -eq 'edge://extensions/' -and !$script:menuOpened) {
+    if (!$wrapper -and $doc -and $env:DALEPLAY_PAGE -eq 'edge://extensions/' -and !$script:menuOpened) {
         foreach ($label in 'Extensions menu','Menú de extensiones') {
             $menu = Find-Control (Get-ManagerDocument) $ae::NameProperty $label
             if ($menu -and !$menu.Current.IsOffscreen -and $menu.Current.ControlType -eq [Windows.Automation.ControlType]::Button) {
@@ -87,6 +91,15 @@ function Get-DevSwitch {
     if ($wrapper.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) { return $pattern }
     $child = Find-Control $wrapper $ae::IsTogglePatternAvailableProperty $true
     if ($child) { return $child.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern) }
+    if ($wrapper.Current.AutomationId -eq 'dev-switch') {
+        $aria = $wrapper.GetCurrentPropertyValue($ae::AriaPropertiesProperty)
+        if ($aria -match '(?:^|;)(?:checked|pressed)=(true|false)(?:;|$)') {
+            $state = if ($Matches[1] -eq 'true') { 'On' } else { 'Off' }
+            $adapter = [pscustomobject]@{ Button=$wrapper; Current=@{ToggleState=$state} }
+            $adapter | Add-Member ScriptMethod Toggle { Invoke-ControlButton $this.Button }
+            return $adapter
+        }
+    }
 }
 function Invoke-ControlButton($button) {
     if (!$button.Current.IsEnabled -or $button.Current.IsOffscreen) { throw 'Control no disponible' }
@@ -114,7 +127,11 @@ function Get-BrowserTabs {
     return $window.FindAll($desc,[Windows.Automation.PropertyCondition]::new($ae::ClassNameProperty,$tabClass))
 }
 function Get-TabIds {
-    foreach ($tab in (Get-BrowserTabs)) { $tab.GetRuntimeId() -join '-' }
+    foreach ($tab in (Get-BrowserTabs)) { Get-TabIdentity $tab }
+}
+function Get-TabIdentity($tab) {
+    if ($tab.Current.ClassName -eq 'TabViewGx' -and $tab.Current.AutomationId) { return $tab.Current.AutomationId }
+    $tab.GetRuntimeId() -join '-'
 }
 
 $windows = @(Find-BrowserWindow)
@@ -163,7 +180,7 @@ if ($window) {
         $ids = @(Get-TabIds)
         if ($ids.Count -ne $old.Count+1 -and $env:DALEPLAY_PAGE -ne 'opera://extensions/') { return }
         foreach ($selected in (Get-BrowserTabs)) {
-            if (($selected.GetRuntimeId() -join '-') -notin $old -and
+            if ((Get-TabIdentity $selected) -notin $old -and
                 $selected.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return $selected }
         }
     }
@@ -214,6 +231,10 @@ try {
     if ($switch.Current.ToggleState -eq [Windows.Automation.ToggleState]::Off) {
         $switch.Toggle()
         $changed = $true
+    }
+    if ($env:DALEPLAY_PAGE -eq 'edge://extensions/' -and $script:menuOpened) {
+        $menu = Find-Control (Get-ManagerDocument) $ae::NameProperty 'Extensions menu'
+        if ($menu -and !$menu.Current.IsOffscreen) { Invoke-ControlButton $menu }
     }
     $load = Wait-Control {
         $entry = Find-Control (Get-ManagerDocument) $ae::AutomationIdProperty 'loadUnpacked'
