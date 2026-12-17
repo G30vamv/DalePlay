@@ -40,7 +40,7 @@ if ($LASTEXITCODE) {throw 'Error de preparación'}
 $x=$screen.WorkingArea.X+20
 $y=$screen.WorkingArea.Y+20
 foreach ($expected in 'installed','existing') {
-    $proc=Start-Process -FilePath $exe -ArgumentList @("--user-data-dir=`"$profile`"",'--no-first-run','--no-default-browser-check','--mute-audio','--disable-gpu','--disable-background-networking','--force-renderer-accessibility',"--window-position=$x,$y",'--window-size=960,700','about:blank') -PassThru -WindowStyle Normal
+    $proc=Start-Process -FilePath $exe -ArgumentList @("--user-data-dir=`"$profile`"",'--no-first-run','--no-default-browser-check','--mute-audio','--disable-gpu','--disable-background-networking','--force-renderer-accessibility',"--window-position=$x,$y",'--window-size=1360,860','about:blank') -PassThru -WindowStyle Normal
     try {
         $timer=[Diagnostics.Stopwatch]::StartNew()
         do {
@@ -73,21 +73,21 @@ foreach ($expected in 'installed','existing') {
         try {
             if (!(Wait-Job $job -Timeout $Seconds)) { throw 'Tiempo de instalación agotado' }
             $result=Receive-Job $job
-            if ($result -ne $expected) {throw "No se confirmó $expected"}
+            if ($result -ne $expected) {throw "Se esperaba $expected y se obtuvo $result"}
         } finally { Remove-Job $job -Force }
         $proc.Refresh()
         if ($proc.MainWindowHandle -ne $original) { throw "Cambio de ventana" }
-        Start-Sleep -Milliseconds 700
+        Start-Sleep -Milliseconds 1800
         Write-Output "PASS $expected"
     } catch {
         if ($env:GITHUB_ACTIONS -eq 'true' -and $win) {
             $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) |
-                Where-Object { $_.Current.Name -match 'developer mode|load unpacked|new tab' -or $_.Current.ControlType.ProgrammaticName -match 'Document|CheckBox' } |
-                Select-Object -First 15 | ForEach-Object { Write-Output "UI $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
+                Where-Object { $_.Current.Name -match 'developer|unpacked|new tab|menu|extension|DalePlay' -or $_.Current.ControlType.ProgrammaticName -match 'Document|CheckBox' -or ($_.GetCurrentPropertyValue($ae::IsTogglePatternAvailableProperty)) } |
+                Select-Object -First 40 | ForEach-Object { Write-Output "UI $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
         }
         throw
     } finally {
         $proc.Refresh()
-        if (!$proc.HasExited) { $null=$proc.CloseMainWindow(); if (!$proc.WaitForExit(2500)) { $proc.Kill() } }
+        if (!$proc.HasExited) { $null=$proc.CloseMainWindow(); if (!$proc.WaitForExit(5500)) { $proc.Kill() } }
     }
 }

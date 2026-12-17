@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -Namespace DalePlay -Name Window -MemberDefinition '
 [System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern IntPtr GetForegroundWindow();
+[System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool PostMessage(IntPtr h, uint message, int key, int flags);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern IntPtr GetDlgItem(IntPtr h, int id);
@@ -37,7 +39,12 @@ function Get-ManagerDocument {
     }
 }
 function Get-AddressBar($win) {
+    if ($env:DALEPLAY_PAGE -eq 'vivaldi://extensions/') {
+        return Find-Control $win $ae::AutomationIdProperty 'urlFieldInput'
+    }
     if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
+        $bar = Find-Control $win $ae::AutomationIdProperty 'view_1013'
+        if ($bar -and $bar.Current.ClassName -in 'AddressBarView','AddressBarViewGx') { return $bar }
         return Find-Control $win $ae::ClassNameProperty 'AddressTextfieldView'
     }
     $address = Find-Control $win $ae::ClassNameProperty 'OmniboxViewViews'
@@ -53,7 +60,7 @@ function Find-BrowserWindow([switch]$Marker) {
             if ((Get-Process -Id $win.Current.ProcessId).Path -ne [IO.Path]::GetFullPath($env:DALEPLAY_EXE)) { continue }
             $address = Get-AddressBar $win
             if (!$address) { continue }
-            if (!$Marker) { return $win }
+            if (!$Marker) { $win; continue }
             $url = $address.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
             if ($url -eq $env:DALEPLAY_MARK -or $url -eq ('http://' + $env:DALEPLAY_MARK)) { return $win }
         } catch { continue }
@@ -82,12 +89,29 @@ function Get-DalePlayEntry {
 }
 
 $tabClass = if ($env:DALEPLAY_PAGE -eq 'brave://extensions/') { 'BraveTab' } elseif ($env:DALEPLAY_PAGE -eq 'edge://extensions/') { 'EdgeTab' } else { 'Tab' }
+function Get-BrowserTabs {
+    if ($env:DALEPLAY_PAGE -eq 'vivaldi://extensions/') {
+        return $window.FindAll($desc,[Windows.Automation.PropertyCondition]::new($ae::ControlTypeProperty,[Windows.Automation.ControlType]::TabItem)) |
+            Where-Object { $_.Current.AutomationId -match '^tab-\d+$' }
+    }
+    return $window.FindAll($desc,[Windows.Automation.PropertyCondition]::new($ae::ClassNameProperty,$tabClass))
+}
 function Get-TabIds {
-    $tabs = $window.FindAll($desc,[Windows.Automation.PropertyCondition]::new($ae::ClassNameProperty,$tabClass))
-    foreach ($tab in $tabs) { $tab.GetRuntimeId() -join '-' }
+    foreach ($tab in (Get-BrowserTabs)) { $tab.GetRuntimeId() -join '-' }
 }
 
-$window = Find-BrowserWindow
+$windows = @(Find-BrowserWindow)
+if ($windows.Count -gt 1) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $active = [DalePlay.Window]::GetForegroundWindow().ToInt64()
+        $focused = $windows | Where-Object { $_.Current.NativeWindowHandle -eq $active }
+        if ($focused) { break }
+        Start-Sleep -Milliseconds 100
+    } while ($timer.ElapsedMilliseconds -lt 6000)
+    if (!$focused) { return 'ambiguous' }
+    $window = $focused
+} else { $window = $windows[0] }
 if ($window) {
     $pattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
     if ($pattern.Current.WindowVisualState -eq [Windows.Automation.WindowVisualState]::Minimized) {
@@ -105,14 +129,23 @@ if ($window) {
             $tabClass = 'TabView'
         }
     }
+    if ($env:DALEPLAY_PAGE -eq 'vivaldi://extensions/') {
+        foreach ($label in 'New Tab','Nueva pestaña') {
+            $newTab = Find-Control $window $ae::NameProperty $label
+            if ($newTab -and $newTab.Current.ControlType -eq [Windows.Automation.ControlType]::Button) { break }
+            $newTab = $null
+        }
+    }
     $old = @(Get-TabIds)
     if (!$newTab -or !$old.Count) { throw 'No se encontro la barra de pestanas' }
     Invoke-ControlButton $newTab
     $created = Wait-Control {
         $ids = @(Get-TabIds)
         if ($ids.Count -ne $old.Count+1) { return }
-        $selected = Find-Control $window ([Windows.Automation.SelectionItemPattern]::IsSelectedProperty) $true
-        if ($selected -and $selected.Current.ClassName -eq $tabClass -and ($selected.GetRuntimeId() -join '-') -notin $old) { return $selected }
+        foreach ($selected in (Get-BrowserTabs)) {
+            if (($selected.GetRuntimeId() -join '-') -notin $old -and
+                $selected.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return $selected }
+        }
     }
 } else {
     if ($OnlyProcess) { throw 'No se reutilizo la ventana' }
@@ -122,6 +155,7 @@ if ($window) {
 $handle = [IntPtr]$window.Current.NativeWindowHandle
 $bar = Get-AddressBar $window
 $bar.SetFocus()
+Start-Sleep -Milliseconds 300
 if ($created -and !$created.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Cambio de pestana' }
 $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:DALEPLAY_PAGE)
 Start-Sleep -Milliseconds 240
@@ -140,7 +174,7 @@ try {
     $null = [DalePlay.Window]::PostMessage($handle,257,13,0)
     $switch = Wait-Control { Get-DevSwitch }
 }
-Start-Sleep -Milliseconds 350
+Start-Sleep -Milliseconds 800
 if (Get-DalePlayEntry) { return 'existing' }
 $changed = $false
 try {
