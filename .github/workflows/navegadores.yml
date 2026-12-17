@@ -1,0 +1,35 @@
+name: Instalación en Windows
+on:
+  push:
+    branches: [pruebas/instalacion-navegadores]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  instalar:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [Chrome, Edge, Chromium, Vivaldi, Opera, Opera-GX]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - name: Preparar navegador
+        shell: pwsh
+        run: |
+          switch ('${{ matrix.browser }}') {
+            Chromium { choco install chromium -y --no-progress }
+            Vivaldi { choco install vivaldi -y --no-progress }
+            Opera { choco install opera -y --no-progress }
+            Opera-GX { choco install opera-gx -y --no-progress }
+          }
+      - name: Instalar y reiniciar en perfil aislado
+        run: ./tests/browser-install.ps1 -Browser '${{ matrix.browser }}' -Seconds 18
