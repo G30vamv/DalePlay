@@ -42,10 +42,29 @@ $y=$screen.WorkingArea.Y+20
 foreach ($expected in 'installed','existing') {
     $proc=Start-Process -FilePath $exe -ArgumentList @("--user-data-dir=`"$profile`"",'--no-first-run','--no-default-browser-check','--mute-audio','--disable-gpu','--disable-background-networking','--force-renderer-accessibility',"--window-position=$x,$y",'--window-size=960,700','about:blank') -PassThru -WindowStyle Normal
     try {
-        Start-Sleep -Seconds 2
-        $proc.Refresh()
-        $original=$proc.MainWindowHandle
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Milliseconds 250
+            $proc.Refresh()
+            if ($env:GITHUB_ACTIONS -eq 'true' -and $proc.HasExited) {
+                $child=Get-CimInstance Win32_Process -Filter "Name='$([IO.Path]::GetFileName($exe))'" |
+                    Where-Object { $_.CommandLine.Contains($profile) -and $_.CommandLine -notmatch '--type=' } |
+                    Select-Object -First 1
+                if ($child) { $proc=Get-Process -Id $child.ProcessId }
+            }
+            $original=$proc.MainWindowHandle
+        } until ($original.ToInt64() -or $timer.Elapsed.TotalSeconds -gt 12)
         if (!$original.ToInt64()) {throw "Ventana ausente"}
+        Start-Sleep -Milliseconds 1600
+        if ($env:GITHUB_ACTIONS -eq 'true') {
+            Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+            $ae=[Windows.Automation.AutomationElement]
+            $win=$ae::FromHandle($original)
+            Write-Output "Window $($win.Current.ClassName)"
+            $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { $_.Current.ControlType.ProgrammaticName -match 'Edit|TabItem' -or $_.Current.Name -match '^New tab' } |
+                Select-Object -First 12 | ForEach-Object { Write-Output "UI $($_.Current.ClassName) $($_.Current.AutomationId)" }
+        }
         $job=Start-ThreadJob -ScriptBlock {
             param($path,$browserId)
             $script=Get-Content -LiteralPath $path -Raw
