@@ -43,8 +43,6 @@ function Get-AddressBar($win) {
         return Find-Control $win $ae::AutomationIdProperty 'urlFieldInput'
     }
     if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
-        $bar = Find-Control $win $ae::AutomationIdProperty 'view_1013'
-        if ($bar -and $bar.Current.ClassName -in 'AddressBarView','AddressBarViewGx') { return $bar }
         return Find-Control $win $ae::ClassNameProperty 'AddressTextfieldView'
     }
     $address = Find-Control $win $ae::ClassNameProperty 'OmniboxViewViews'
@@ -74,6 +72,16 @@ function Get-DevSwitch {
             if ($wrapper) { break }
         }
     }
+    if (!$wrapper -and $env:DALEPLAY_PAGE -eq 'edge://extensions/' -and !$script:menuOpened) {
+        foreach ($label in 'Extensions menu','Menú de extensiones') {
+            $menu = Find-Control (Get-ManagerDocument) $ae::NameProperty $label
+            if ($menu -and !$menu.Current.IsOffscreen -and $menu.Current.ControlType -eq [Windows.Automation.ControlType]::Button) {
+                Invoke-ControlButton $menu
+                $script:menuOpened = $true
+                break
+            }
+        }
+    }
     if (!$wrapper) { return }
     $pattern = $null
     if ($wrapper.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) { return $pattern }
@@ -83,6 +91,15 @@ function Get-DevSwitch {
 function Invoke-ControlButton($button) {
     if (!$button.Current.IsEnabled -or $button.Current.IsOffscreen) { throw 'Control no disponible' }
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+function Get-OwnedDialog {
+    $child = Find-Control $window $ae::ClassNameProperty '#32770'
+    if ($child) { return $child }
+    $dialogs = $ae::RootElement.FindAll([Windows.Automation.TreeScope]::Children,
+        [Windows.Automation.PropertyCondition]::new($ae::ClassNameProperty,'#32770'))
+    foreach ($item in $dialogs) {
+        if ([DalePlay.Window]::GetWindow([IntPtr]$item.Current.NativeWindowHandle,4) -eq $handle) { return $item }
+    }
 }
 function Get-DalePlayEntry {
     Find-Control (Get-ManagerDocument) $ae::NameProperty 'DalePlay Connector'
@@ -141,7 +158,7 @@ if ($window) {
     Invoke-ControlButton $newTab
     $created = Wait-Control {
         $ids = @(Get-TabIds)
-        if ($ids.Count -ne $old.Count+1) { return }
+        if ($ids.Count -ne $old.Count+1 -and $env:DALEPLAY_PAGE -ne 'opera://extensions/') { return }
         foreach ($selected in (Get-BrowserTabs)) {
             if (($selected.GetRuntimeId() -join '-') -notin $old -and
                 $selected.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return $selected }
@@ -157,12 +174,23 @@ $bar = Get-AddressBar $window
 $bar.SetFocus()
 Start-Sleep -Milliseconds 300
 if ($created -and !$created.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Cambio de pestana' }
-$bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:DALEPLAY_PAGE)
+if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
+    if (!$bar.Current.HasKeyboardFocus -or !$created) { throw 'Activa la barra de Opera' }
+    foreach ($letter in $env:DALEPLAY_PAGE.ToCharArray()) {
+        if (![DalePlay.Window]::PostMessage($handle,258,[int]$letter,1)) { throw 'No se pudo introducir la direccion' }
+    }
+    Start-Sleep -Milliseconds 300
+    if ($bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne $env:DALEPLAY_PAGE) {
+        throw 'Opera no acepto la direccion'
+    }
+} else {
+    $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:DALEPLAY_PAGE)
+}
 Start-Sleep -Milliseconds 240
 $null = [DalePlay.Window]::PostMessage($handle,256,13,0)
 $null = [DalePlay.Window]::PostMessage($handle,257,13,0)
 try {
-    $switch = Wait-Control { Get-DevSwitch } 1500
+    $switch = Wait-Control { Get-DevSwitch } 2500
 } catch {
     # Algunos navegadores crean el arbol de accesibilidad despues de la primera navegacion.
     $current = $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
@@ -195,9 +223,9 @@ try {
             Find-Control $entry $ae::ControlTypeProperty ([Windows.Automation.ControlType]::Button)
         }
     }
-    if (Find-Control $window $ae::ClassNameProperty '#32770') { throw 'Dialogo previo' }
+    if (Get-OwnedDialog) { throw 'Dialogo previo' }
     Invoke-ControlButton $load
-    $dialog = Wait-Control { Find-Control $window $ae::ClassNameProperty '#32770' } 4500
+    $dialog = Wait-Control { Get-OwnedDialog } 6500
     $hwnd = [IntPtr]$dialog.Current.NativeWindowHandle
     if ($hwnd -eq [IntPtr]::Zero -or [DalePlay.Window]::GetWindow($hwnd,4) -ne $handle) { throw 'Ventana incorrecta' }
     $field = Wait-Control {

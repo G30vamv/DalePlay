@@ -77,7 +77,23 @@ foreach ($expected in 'installed','existing') {
         } finally { Remove-Job $job -Force }
         $proc.Refresh()
         if ($proc.MainWindowHandle -ne $original) { throw "Cambio de ventana" }
-        Start-Sleep -Milliseconds 1800
+        if ($expected -eq 'installed') {
+            # Wait for Chromium to persist our precise local ID before closing the test profile.
+            $timer=[Diagnostics.Stopwatch]::StartNew()
+            do {
+                Start-Sleep -Milliseconds 300
+                $saved=foreach ($file in 'Default/Preferences','Default/Secure Preferences','Preferences','Secure Preferences') {
+                    $pref=Join-Path $profile $file
+                    if (Test-Path -LiteralPath $pref) {
+                        try {
+                            $entry=(Get-Content -LiteralPath $pref -Raw | ConvertFrom-Json -AsHashtable).extensions.settings.bohoekagghnhfppfkiffjnehlogbdjek
+                            if ($entry.path -eq $env:DALEPLAY_DIR) { $true }
+                        } catch { continue }
+                    }
+                }
+            } until ($saved -or $timer.Elapsed.TotalSeconds -ge 6)
+            if ($saved) { Write-Output 'PASS ID y carpeta en el perfil' }
+        }
         Write-Output "PASS $expected"
     } catch {
         if ($env:GITHUB_ACTIONS -eq 'true' -and $win) {
