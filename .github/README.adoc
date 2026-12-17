@@ -1,0 +1,36 @@
+= image:images/icon.png[Play,36,36] DalePlay
+
+*Watch together, even when you're miles apart.*
+
+DalePlay keeps your videos in sync across devices. Pause for snacks or rewind a scene and everyone in the room follows along. It's free, with no screen sharing or DalePlay account required.
+
+https://github.com/G30vamv/DalePlay/releases/latest[*Download DalePlay*]  ·  https://daleplay-ny15.onrender.com/[Try the demo]  ·  https://github.com/G30vamv/DalePlay/blob/main/README.txt[Guía en español]
+
+image::images/home.png[DalePlay home screen with options to connect a browser tab or open a local file,980]
+
+== Your first watch party
+
+Each person needs the desktop app for *Windows x64*, *Linux x64*, or *macOS on Apple silicon*. The button names below match the Spanish interface.
+
+. *Pick what to play.* Watching online? Click *Instalar extensión*, choose your browser, and follow the prompts. Open the same video on both devices and connect the tab from DalePlay Connector. For a local file, each person clicks *Abrir archivo* and opens a copy of the same file. You can skip the extension.
+. *Invite a friend.* Choose *Internet* and click *Crear sala*. Send the room code privately. Your friend pastes it into DalePlay and clicks *Unirme*.
+. *Press play.* Anyone in the room can pause or jump to another scene. Prefer to handle playback yourself? Turn on *Solo controla el anfitrión*.
+
+image::images/room.png[Two people in a room with a connected Firefox tab paused at 37 seconds and shared controls enabled,980]
+
+== Give it a quick test
+
+Open the https://daleplay-ny15.onrender.com/[90-second audio demo] on both devices, connect each tab, and join the same room. Try pausing on one device and jumping to 37 seconds on the other. If the browser blocks playback, press play once in that tab.
+
+== Good to know
+
+* *Streaming services.* Everyone needs their own access. DalePlay syncs playback controls and timing. It doesn't send your audio or video to other people.
+* *Episodes.* Keep the tab connected. On compatible sites, the room can follow you to the next episode. If it doesn't, open the same episode on both devices.
+* *Coming back later?* The host can reopen the same content on the same device, select the same server, and click *Recuperar mi sala* within 24 hours. Clearing local app data removes the saved room.
+* *Browser support.* We've tested most extensively on Windows. Browser setup on Linux and macOS is still being tested. Some embedded players need extra site permissions. Safari and mobile browsers aren't supported.
+
+== Help improve DalePlay
+
+Found a player that won't sync? https://github.com/G30vamv/DalePlay/issues/new[Open an issue] with your operating system, browser, the site's name, and what happened. Please leave out room codes, invitation links, and personal details.
+
+https://github.com/G30vamv/DalePlay/blob/main/PRIVACIDAD.txt[Privacy policy (Spanish)]  ·  https://github.com/G30vamv/DalePlay/blob/main/DISTRIBUCION.txt[Build instructions (Spanish)]  ·  https://github.com/G30vamv/DalePlay/blob/main/LICENSE[MIT license]
