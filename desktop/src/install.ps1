@@ -91,15 +91,6 @@ function Get-DevSwitch {
     if ($wrapper.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) { return $pattern }
     $child = Find-Control $wrapper $ae::IsTogglePatternAvailableProperty $true
     if ($child) { return $child.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern) }
-    if ($wrapper.Current.AutomationId -eq 'dev-switch') {
-        $aria = $wrapper.GetCurrentPropertyValue($ae::AriaPropertiesProperty)
-        if ($aria -match '(?:^|;)(?:checked|pressed)=(true|false)(?:;|$)') {
-            $state = if ($Matches[1] -eq 'true') { 'On' } else { 'Off' }
-            $adapter = [pscustomobject]@{ Button=$wrapper; Current=@{ToggleState=$state} }
-            $adapter | Add-Member ScriptMethod Toggle { Invoke-ControlButton $this.Button }
-            return $adapter
-        }
-    }
 }
 function Invoke-ControlButton($button) {
     if (!$button.Current.IsEnabled -or $button.Current.IsOffscreen) { throw 'Control no disponible' }
@@ -153,17 +144,15 @@ if ($window) {
     $gx = $env:DALEPLAY_PAGE -eq 'opera://extensions/' -and (Find-Control $window $ae::ClassNameProperty 'GxAddTabButton')
     if ($gx) {
         # GX may reuse Speed Dial instead of exposing a new selected UIA tab.
-        # Only navigate after seeing our unique marker in the chosen window.
+        # Only proceed when the selected window exposes the extensions manager.
         if ($windows.Count -ne 1) { return 'ambiguous' }
-        $argsForTab = "http://$env:DALEPLAY_MARK"
+        $argsForTab = $env:DALEPLAY_PAGE
         if ($OnlyProcess) {
             if (!$env:DALEPLAY_TEST_PROFILE) { throw 'Sin perfil aislado' }
             $argsForTab = '--user-data-dir="' + $env:DALEPLAY_TEST_PROFILE + '" ' + $argsForTab
         }
         $null = [Diagnostics.Process]::Start($env:DALEPLAY_EXE, $argsForTab)
-        $target = Wait-Control { Find-BrowserWindow -Marker } 6500
-        if ($target.Current.NativeWindowHandle -ne $window.Current.NativeWindowHandle) { throw 'Ventana incorrecta' }
-        $window = $target
+        $null = Wait-Control { Get-ManagerDocument } 8500
     } else {
         $newTab = Find-Control $window $ae::ClassNameProperty 'TabStripControlButton'
         if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'BraveNewTabButton' }
@@ -198,29 +187,32 @@ if ($window) {
     $window = Wait-Control { Find-BrowserWindow -Marker } 9000
 }
 $handle = [IntPtr]$window.Current.NativeWindowHandle
-$bar = Get-AddressBar $window
-$bar.SetFocus()
-Start-Sleep -Milliseconds 300
-if ($created -and !$created.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Cambio de pestana' }
-if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
-    if (!$created -and $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -notin @($env:DALEPLAY_MARK, "http://$env:DALEPLAY_MARK")) { throw 'Cambio de pestana' }
-    if (!$bar.Current.HasKeyboardFocus) { throw 'Activa la barra de Opera' }
-    foreach ($letter in $env:DALEPLAY_PAGE.ToCharArray()) {
-        if (![DalePlay.Window]::PostMessage($handle,258,[int]$letter,1)) { throw 'No se pudo introducir la direccion' }
-    }
+if (!$gx) {
+    $bar = Get-AddressBar $window
+    $bar.SetFocus()
     Start-Sleep -Milliseconds 300
-    if ($bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne $env:DALEPLAY_PAGE) {
-        throw 'Opera no acepto la direccion'
+    if ($created -and !$created.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Cambio de pestana' }
+    if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
+        if (!$created -and $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -notin @($env:DALEPLAY_MARK, "http://$env:DALEPLAY_MARK")) { throw 'Cambio de pestana' }
+        if (!$bar.Current.HasKeyboardFocus) { throw 'Activa la barra de Opera' }
+        foreach ($letter in $env:DALEPLAY_PAGE.ToCharArray()) {
+            if (![DalePlay.Window]::PostMessage($handle,258,[int]$letter,1)) { throw 'No se pudo introducir la direccion' }
+        }
+        Start-Sleep -Milliseconds 300
+        if ($bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne $env:DALEPLAY_PAGE) {
+            throw 'Opera no acepto la direccion'
+        }
+    } else {
+        $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:DALEPLAY_PAGE)
     }
-} else {
-    $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:DALEPLAY_PAGE)
+    Start-Sleep -Milliseconds 240
+    $null = [DalePlay.Window]::PostMessage($handle,256,13,0)
+    $null = [DalePlay.Window]::PostMessage($handle,257,13,0)
 }
-Start-Sleep -Milliseconds 240
-$null = [DalePlay.Window]::PostMessage($handle,256,13,0)
-$null = [DalePlay.Window]::PostMessage($handle,257,13,0)
 try {
     $switch = Wait-Control { Get-DevSwitch } 2500
 } catch {
+    if ($gx) { throw }
     # Algunos navegadores crean el arbol de accesibilidad despues de la primera navegacion.
     $current = $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
     if ($current -notmatch '^(chrome|brave|edge|vivaldi|opera)://extensions/?$') { throw }

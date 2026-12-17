@@ -104,10 +104,11 @@ foreach ($expected in $passes) {
         }
         Write-Output "PASS $expected"
     } catch {
+        Write-Output $_.Exception.Message
         if ($env:GITHUB_ACTIONS -eq 'true' -and $win) {
             $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) |
                 Where-Object { $_.Current.Name -match 'developer|unpacked|new tab|menu|extension|DalePlay|welcome|accept|continue|skip|start|agree' -or $_.Current.ControlType.ProgrammaticName -match 'Document|CheckBox' -or ($_.GetCurrentPropertyValue($ae::IsTogglePatternAvailableProperty)) } |
-                Select-Object -First 40 | ForEach-Object { Write-Output "UI $($_.Current.ControlType.ProgrammaticName) $($_.GetCurrentPropertyValue($ae::AriaPropertiesProperty)) $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
+                Select-Object -First 40 | ForEach-Object { Write-Output "UI $($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
         }
         throw
     } finally {
