@@ -79,6 +79,13 @@ foreach ($expected in 'installed','existing') {
         if ($proc.MainWindowHandle -ne $original) { throw "Cambio de ventana" }
         Start-Sleep -Milliseconds 700
         Write-Output "PASS $expected"
+    } catch {
+        if ($env:GITHUB_ACTIONS -eq 'true' -and $win) {
+            $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { $_.Current.Name -match 'developer mode|load unpacked|new tab' -or $_.Current.ControlType.ProgrammaticName -match 'Document|CheckBox' } |
+                Select-Object -First 15 | ForEach-Object { Write-Output "UI $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
+        }
+        throw
     } finally {
         $proc.Refresh()
         if (!$proc.HasExited) { $null=$proc.CloseMainWindow(); if (!$proc.WaitForExit(2500)) { $proc.Kill() } }

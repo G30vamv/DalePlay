@@ -33,8 +33,16 @@ function Get-ManagerDocument {
     foreach ($doc in $docs) {
         $value = $null
         if (!$doc.Current.IsOffscreen -and $doc.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$value) -and
-            $value.Current.Value -match '^(chrome|brave|edge|vivaldi)://extensions/?$') { return $doc }
+            $value.Current.Value -match '^(chrome|brave|edge|vivaldi|opera)://extensions/?$') { return $doc }
     }
+}
+function Get-AddressBar($win) {
+    if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
+        return Find-Control $win $ae::ClassNameProperty 'AddressTextfieldView'
+    }
+    $address = Find-Control $win $ae::ClassNameProperty 'OmniboxViewViews'
+    if ($address) { return $address }
+    Find-Control $win $ae::AutomationIdProperty 'view_1012'
 }
 function Find-BrowserWindow([switch]$Marker) {
     $wins = $ae::RootElement.FindAll([Windows.Automation.TreeScope]::Children,
@@ -43,7 +51,7 @@ function Find-BrowserWindow([switch]$Marker) {
         try {
             if ($OnlyProcess -and $win.Current.ProcessId -ne $OnlyProcess) { continue }
             if ((Get-Process -Id $win.Current.ProcessId).Path -ne [IO.Path]::GetFullPath($env:DALEPLAY_EXE)) { continue }
-            $address = Find-Control $win $ae::AutomationIdProperty 'view_1012'
+            $address = Get-AddressBar $win
             if (!$address) { continue }
             if (!$Marker) { return $win }
             $url = $address.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
@@ -53,6 +61,12 @@ function Find-BrowserWindow([switch]$Marker) {
 }
 function Get-DevSwitch {
     $wrapper = Find-Control (Get-ManagerDocument) $ae::AutomationIdProperty 'devMode'
+    if (!$wrapper) {
+        foreach ($label in 'Developer mode','Modo de desarrollador') {
+            $wrapper = Find-Control (Get-ManagerDocument) $ae::NameProperty $label
+            if ($wrapper) { break }
+        }
+    }
     if (!$wrapper) { return }
     $pattern = $null
     if ($wrapper.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) { return $pattern }
@@ -67,7 +81,7 @@ function Get-DalePlayEntry {
     Find-Control (Get-ManagerDocument) $ae::NameProperty 'DalePlay Connector'
 }
 
-$tabClass = if ($env:DALEPLAY_PAGE -eq 'brave://extensions/') { 'BraveTab' } else { 'Tab' }
+$tabClass = if ($env:DALEPLAY_PAGE -eq 'brave://extensions/') { 'BraveTab' } elseif ($env:DALEPLAY_PAGE -eq 'edge://extensions/') { 'EdgeTab' } else { 'Tab' }
 function Get-TabIds {
     $tabs = $window.FindAll($desc,[Windows.Automation.PropertyCondition]::new($ae::ClassNameProperty,$tabClass))
     foreach ($tab in $tabs) { $tab.GetRuntimeId() -join '-' }
@@ -82,6 +96,15 @@ if ($window) {
     $newTab = Find-Control $window $ae::ClassNameProperty 'TabStripControlButton'
     if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'BraveNewTabButton' }
     if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'NewTabButton' }
+    if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'EdgeNewTabButton' }
+    if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
+        $newTab = Find-Control $window $ae::ClassNameProperty 'GxAddTabButton'
+        if ($newTab) { $tabClass = 'TabViewGx' }
+        else {
+            $newTab = Find-Control $window $ae::ClassNameProperty 'AddTabButton'
+            $tabClass = 'TabView'
+        }
+    }
     $old = @(Get-TabIds)
     if (!$newTab -or !$old.Count) { throw 'No se encontro la barra de pestanas' }
     Invoke-ControlButton $newTab
@@ -97,7 +120,7 @@ if ($window) {
     $window = Wait-Control { Find-BrowserWindow -Marker } 9000
 }
 $handle = [IntPtr]$window.Current.NativeWindowHandle
-$bar = Find-Control $window $ae::AutomationIdProperty 'view_1012'
+$bar = Get-AddressBar $window
 $bar.SetFocus()
 if ($created -and !$created.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Cambio de pestana' }
 $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:DALEPLAY_PAGE)
@@ -109,7 +132,7 @@ try {
 } catch {
     # Algunos navegadores crean el arbol de accesibilidad despues de la primera navegacion.
     $current = $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
-    if ($current -notmatch '^(chrome|brave|edge|vivaldi)://extensions/?$') { throw }
+    if ($current -notmatch '^(chrome|brave|edge|vivaldi|opera)://extensions/?$') { throw }
     $bar.SetFocus()
     $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:DALEPLAY_PAGE)
     Start-Sleep -Milliseconds 240
@@ -127,6 +150,12 @@ try {
     }
     $load = Wait-Control {
         $entry = Find-Control (Get-ManagerDocument) $ae::AutomationIdProperty 'loadUnpacked'
+        if (!$entry) {
+            foreach ($label in 'Load unpacked','Cargar descomprimida','Cargar extensión sin empaquetar') {
+                $entry = Find-Control (Get-ManagerDocument) $ae::NameProperty $label
+                if ($entry) { break }
+            }
+        }
         if ($entry -and !$entry.Current.IsOffscreen) {
             if ($entry.Current.ControlType -eq [Windows.Automation.ControlType]::Button) { return $entry }
             Find-Control $entry $ae::ControlTypeProperty ([Windows.Automation.ControlType]::Button)
