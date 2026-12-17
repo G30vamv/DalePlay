@@ -32,4 +32,4 @@ jobs:
             Opera-GX { choco install opera-gx -y --no-progress }
           }
       - name: Instalar y reiniciar en perfil aislado
-        run: ./tests/browser-install.ps1 -Browser '${{ matrix.browser }}' -Seconds 18
+        run: ./tests/browser-install.ps1 -Browser '${{ matrix.browser }}' -Seconds 30

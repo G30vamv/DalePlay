@@ -40,7 +40,8 @@ if ($LASTEXITCODE) {throw 'Error de preparación'}
 $x=$screen.WorkingArea.X+20
 $y=$screen.WorkingArea.Y+20
 foreach ($expected in 'installed','existing') {
-    $proc=Start-Process -FilePath $exe -ArgumentList @("--user-data-dir=`"$profile`"",'--no-first-run','--no-default-browser-check','--mute-audio','--disable-gpu','--disable-background-networking','--force-renderer-accessibility',"--window-position=$x,$y",'--window-size=1360,860','about:blank') -PassThru -WindowStyle Normal
+    $extra=if ($Browser -eq 'Edge') { '--force-device-scale-factor=0.75' } else { '--disable-background-mode' }
+    $proc=Start-Process -FilePath $exe -ArgumentList @("--user-data-dir=`"$profile`"",$extra,'--no-first-run','--no-default-browser-check','--mute-audio','--disable-gpu','--disable-background-networking','--force-renderer-accessibility',"--window-position=$x,$y",'--window-size=1360,860','about:blank') -PassThru -WindowStyle Normal
     try {
         $timer=[Diagnostics.Stopwatch]::StartNew()
         do {
@@ -98,8 +99,8 @@ foreach ($expected in 'installed','existing') {
     } catch {
         if ($env:GITHUB_ACTIONS -eq 'true' -and $win) {
             $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) |
-                Where-Object { $_.Current.Name -match 'developer|unpacked|new tab|menu|extension|DalePlay' -or $_.Current.ControlType.ProgrammaticName -match 'Document|CheckBox' -or ($_.GetCurrentPropertyValue($ae::IsTogglePatternAvailableProperty)) } |
-                Select-Object -First 40 | ForEach-Object { Write-Output "UI $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
+                Where-Object { $_.Current.Name -match 'developer|unpacked|new tab|menu|extension|DalePlay|welcome|accept|continue|skip|start|agree' -or $_.Current.ControlType.ProgrammaticName -match 'Document|CheckBox' -or ($_.GetCurrentPropertyValue($ae::IsTogglePatternAvailableProperty)) } |
+                Select-Object -First 40 | ForEach-Object { Write-Output "UI $($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName) $($_.Current.AutomationId) $($_.Current.Name.Substring(0,[Math]::Min(40,$_.Current.Name.Length)))" }
         }
         throw
     } finally {

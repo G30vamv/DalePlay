@@ -1,4 +1,4 @@
-# La primera ventana normal en orden Z conserva el perfil y las sesiones del usuario.
+# Si hay varias ventanas, solo se usa la que el usuario active.
 param([int]$OnlyProcess = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -28,7 +28,7 @@ function Wait-Control([scriptblock]$query,$limit=3000) {
         if ($result) { return $result }
         Start-Sleep -Milliseconds 100
     } while ($timer.ElapsedMilliseconds -lt $limit)
-    throw "Tiempo agotado en $query"
+    throw ("Tiempo agotado en " + ($query.ToString().Trim() -replace "\s+", " "))
 }
 function Get-ManagerDocument {
     $docs = $window.FindAll($desc,[Windows.Automation.PropertyCondition]::new($ae::ControlTypeProperty,[Windows.Automation.ControlType]::Document))
@@ -130,6 +130,9 @@ if ($windows.Count -gt 1) {
     $window = $focused
 } else { $window = $windows[0] }
 if ($window) {
+    if ($env:DALEPLAY_PAGE -eq 'opera://extensions/' -and (Find-Control $window $ae::ClassNameProperty 'GxAddTabButton')) {
+        Start-Sleep -Milliseconds 1600
+    }
     $pattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
     if ($pattern.Current.WindowVisualState -eq [Windows.Automation.WindowVisualState]::Minimized) {
         $pattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Normal)
@@ -175,7 +178,8 @@ $bar.SetFocus()
 Start-Sleep -Milliseconds 300
 if ($created -and !$created.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Cambio de pestana' }
 if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
-    if (!$bar.Current.HasKeyboardFocus -or !$created) { throw 'Activa la barra de Opera' }
+    if (!$created -and $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -notin @($env:DALEPLAY_MARK, "http://$env:DALEPLAY_MARK")) { throw 'Cambio de pestana' }
+    if (!$bar.Current.HasKeyboardFocus) { throw 'Activa la barra de Opera' }
     foreach ($letter in $env:DALEPLAY_PAGE.ToCharArray()) {
         if (![DalePlay.Window]::PostMessage($handle,258,[int]$letter,1)) { throw 'No se pudo introducir la direccion' }
     }
@@ -196,6 +200,7 @@ try {
     $current = $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
     if ($current -notmatch '^(chrome|brave|edge|vivaldi|opera)://extensions/?$') { throw }
     $bar.SetFocus()
+    $script:menuOpened = $false
     $bar.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:DALEPLAY_PAGE)
     Start-Sleep -Milliseconds 240
     $null = [DalePlay.Window]::PostMessage($handle,256,13,0)
