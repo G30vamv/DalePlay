@@ -130,7 +130,6 @@ function Get-TabIds {
     foreach ($tab in (Get-BrowserTabs)) { Get-TabIdentity $tab }
 }
 function Get-TabIdentity($tab) {
-    if ($tab.Current.ClassName -eq 'TabViewGx' -and $tab.Current.AutomationId) { return $tab.Current.AutomationId }
     $tab.GetRuntimeId() -join '-'
 }
 
@@ -147,41 +146,50 @@ if ($windows.Count -gt 1) {
     $window = $focused
 } else { $window = $windows[0] }
 if ($window) {
-    if ($env:DALEPLAY_PAGE -eq 'opera://extensions/' -and (Find-Control $window $ae::ClassNameProperty 'GxAddTabButton')) {
-        Start-Sleep -Milliseconds 1600
-    }
     $pattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
     if ($pattern.Current.WindowVisualState -eq [Windows.Automation.WindowVisualState]::Minimized) {
         $pattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Normal)
     }
-    $newTab = Find-Control $window $ae::ClassNameProperty 'TabStripControlButton'
-    if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'BraveNewTabButton' }
-    if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'NewTabButton' }
-    if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'EdgeNewTabButton' }
-    if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
-        $newTab = Find-Control $window $ae::ClassNameProperty 'GxAddTabButton'
-        if ($newTab) { $tabClass = 'TabViewGx' }
-        else {
+    $gx = $env:DALEPLAY_PAGE -eq 'opera://extensions/' -and (Find-Control $window $ae::ClassNameProperty 'GxAddTabButton')
+    if ($gx) {
+        # GX may reuse Speed Dial instead of exposing a new selected UIA tab.
+        # Only navigate after seeing our unique marker in the chosen window.
+        if ($windows.Count -ne 1) { return 'ambiguous' }
+        $argsForTab = "http://$env:DALEPLAY_MARK"
+        if ($OnlyProcess) {
+            if (!$env:DALEPLAY_TEST_PROFILE) { throw 'Sin perfil aislado' }
+            $argsForTab = '--user-data-dir="' + $env:DALEPLAY_TEST_PROFILE + '" ' + $argsForTab
+        }
+        $null = [Diagnostics.Process]::Start($env:DALEPLAY_EXE, $argsForTab)
+        $target = Wait-Control { Find-BrowserWindow -Marker } 6500
+        if ($target.Current.NativeWindowHandle -ne $window.Current.NativeWindowHandle) { throw 'Ventana incorrecta' }
+        $window = $target
+    } else {
+        $newTab = Find-Control $window $ae::ClassNameProperty 'TabStripControlButton'
+        if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'BraveNewTabButton' }
+        if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'NewTabButton' }
+        if (!$newTab) { $newTab = Find-Control $window $ae::ClassNameProperty 'EdgeNewTabButton' }
+        if ($env:DALEPLAY_PAGE -eq 'opera://extensions/') {
             $newTab = Find-Control $window $ae::ClassNameProperty 'AddTabButton'
             $tabClass = 'TabView'
         }
-    }
-    if ($env:DALEPLAY_PAGE -eq 'vivaldi://extensions/') {
-        foreach ($label in 'New Tab','Nueva pestaña') {
-            $newTab = Find-Control $window $ae::NameProperty $label
-            if ($newTab -and $newTab.Current.ControlType -eq [Windows.Automation.ControlType]::Button) { break }
-            $newTab = $null
+        if ($env:DALEPLAY_PAGE -eq 'vivaldi://extensions/') {
+            foreach ($label in 'New Tab','Nueva pestaña') {
+                $newTab = Find-Control $window $ae::NameProperty $label
+                if ($newTab -and $newTab.Current.ControlType -eq [Windows.Automation.ControlType]::Button) { break }
+                $newTab = $null
+            }
         }
-    }
-    $old = @(Get-TabIds)
-    if (!$newTab -or !$old.Count) { throw 'No se encontro la barra de pestanas' }
-    Invoke-ControlButton $newTab
-    $created = Wait-Control {
-        $ids = @(Get-TabIds)
-        if ($ids.Count -ne $old.Count+1 -and $env:DALEPLAY_PAGE -ne 'opera://extensions/') { return }
-        foreach ($selected in (Get-BrowserTabs)) {
-            if ((Get-TabIdentity $selected) -notin $old -and
-                $selected.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return $selected }
+        $old = @(Get-TabIds)
+        if (!$newTab -or !$old.Count) { throw 'No se encontro la barra de pestanas' }
+        Invoke-ControlButton $newTab
+        $created = Wait-Control {
+            $ids = @(Get-TabIds)
+            if ($ids.Count -ne $old.Count+1 -and $env:DALEPLAY_PAGE -ne 'opera://extensions/') { return }
+            foreach ($selected in (Get-BrowserTabs)) {
+                if ((Get-TabIdentity $selected) -notin $old -and
+                    $selected.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return $selected }
+            }
         }
     }
 } else {

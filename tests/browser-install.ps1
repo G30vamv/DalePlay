@@ -35,6 +35,8 @@ $env:DALEPLAY_PAGE="${scheme}://extensions/"
 $dir=(New-Item -ItemType Directory -Path ('target/browser-install-'+[guid]::NewGuid().ToString('N'))).FullName
 $profile=Join-Path $dir 'profile'
 $env:DALEPLAY_DIR=Join-Path $dir 'extension'
+$env:DALEPLAY_MARK='127.0.0.1:0/daleplay-'+[guid]::NewGuid().ToString('N')
+$env:DALEPLAY_TEST_PROFILE=$profile
 node scripts/connector.cjs $env:DALEPLAY_DIR
 if ($LASTEXITCODE) {throw 'Error de preparación'}
 $x=$screen.WorkingArea.X+20

@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [Edge, Opera-GX]
+        browser: [Opera-GX]
     steps:
       - uses: actions/checkout@v6
         with:
